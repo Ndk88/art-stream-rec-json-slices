@@ -2,7 +2,7 @@
 
 | Task | Title                        | Status  |
 |------|------------------------------|---------|
-| T01  | protocol.py + tests          | todo    |
+| T01  | protocol.py + tests          | done    |
 | T02  | stats.py + tests             | todo    |
 | T03  | render.py + terminal.py      | todo    |
 | T04  | receiver.py + sniffer.py     | todo    |
@@ -11,3 +11,4 @@
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
+2026-11-28 T01: protocol.py implemented per ARCHITECTURE.md 3/4.1; 22 tests pass.
