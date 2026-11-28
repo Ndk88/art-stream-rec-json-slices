@@ -178,6 +178,12 @@ class Stats:
     started_at: float | None                              # time of first event
 ```
 - Universes are keyed by `port_address` only (last `source_ip` wins; known limitation).
+- `last_packet` is ALWAYS replaced by the newest packet (also after a gap or reorder);
+  the next `sequence_gap` call uses `last_packet.sequence` as `prev`.
+- `ArtNetPacket` (non-DMX) only updates `total_packets` and `opcode_counts`, no universe row.
+- `total_packets` counts every valid packet (DMX and non-DMX); invalid ones only go to `invalid_packets`.
+- `universe_pps` for an unknown port_address returns 0.0; `is_stale` for an unknown one returns True.
+- `universe_pps` must also drop old timestamps (it can be called later than the last packet).
 - pps = number of arrivals in `(now - pps_window, now]` divided by `pps_window`.
   Old timestamps are dropped from the left of the deque.
 - `sequence_gap` result > 0 adds to `lost_total`; -1 increments `reordered_total`.
