@@ -21,6 +21,7 @@ artnet-sniffer/
     terminal.py           Windows VT mode, cursor control, frame output
     receiver.py           UDP socket + receive loop
   tools/
+    __init__.py           empty (lets tests do `from tools import send_test`)
     send_test.py          Art-Net sender/emulator for testing without TouchDesigner
   tests/
     __init__.py           empty
@@ -315,16 +316,44 @@ or module globals), so tests can redirect them with `contextlib.redirect_stdout`
 
 ### 4.7 tools/send_test.py
 
+Art-Net sender for testing without TouchDesigner. Imports only `artnet.protocol` + stdlib.
+Because it lives in `tools/`, it must put the project root on `sys.path` before importing:
+`sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`.
+
 ```python
-def make_frame(pattern: str, chips: int, frame_index: int) -> bytes   # len = chips*4, max 512
+MAX_CHIPS = 128                     # 128 * 4 = 512 channels
+def make_frame(pattern: str, chips: int, frame_index: int) -> bytes   # len = chips * 4
+def sequence_for(frame_index: int) -> int        # (frame_index % 255) + 1  -> 1..255
+def should_drop(frame_index: int, drop_every: int) -> bool
+    # drop_every <= 0 -> False; else (frame_index + 1) % drop_every == 0
+def parse_args(argv: list[str] | None) -> argparse.Namespace
+def main(argv: list[str] | None = None) -> int
 ```
-Patterns: `static` (chip i = (255, 0, 0, 0) if i even else (0, 0, 255, 0)),
-`chase` (one chip at a time white (0,0,0,255) moving 1 chip per frame, others 0),
-`rainbow` (hue shifts per chip and per frame, W = 0; use `colorsys.hsv_to_rgb`).
-CLI: `--host 127.0.0.1 --port 6454 --universes 1 --start 0 --chips 104 --fps 44
---duration 5 --pattern rainbow --drop-every 0 --no-seq --broadcast`.
-`--drop-every N` skips sending every Nth packet but still advances sequence (to test loss).
-`--duration 0` = run until Ctrl+C.
+Patterns (chip i = 0..chips-1, each chip is 4 bytes R, G, B, W):
+- `static`: chip i = (255, 0, 0, 0) if i is even else (0, 0, 255, 0). Same for every frame.
+- `chase`: chip `frame_index % chips` = (0, 0, 0, 255), all other chips (0, 0, 0, 0).
+- `rainbow`: `hue = (i / chips + frame_index / 120) % 1.0`,
+  `r, g, b = colorsys.hsv_to_rgb(hue, 1.0, 1.0)`, chip = (round(r*255), round(g*255), round(b*255), 0).
+`make_frame` raises `ValueError` for an unknown pattern or `chips` not in 1..MAX_CHIPS.
+
+CLI arguments: `--host` (127.0.0.1), `--port` (6454), `--universes` (int, 1), `--start` (int, 0,
+first port_address), `--chips` (int, 104), `--fps` (float, 44.0), `--duration` (float, 5.0;
+0 = until Ctrl+C), `--pattern` (choices static/chase/rainbow, default rainbow),
+`--drop-every` (int, 0), `--no-seq` (flag), `--broadcast` (flag).
+
+`main`:
+1. Parse args. If `chips` not in 1..MAX_CHIPS or `universes` < 1 or `start + universes - 1 > 32767`:
+   print `error: ...` to stderr, return 2.
+2. Create a UDP socket; if `--broadcast`: set `SO_BROADCAST = 1`.
+3. Loop over `frame_index = 0, 1, 2, ...` with fixed timing:
+   `target = start_time + frame_index / fps`; `time.sleep(max(0.0, target - time.monotonic()))`.
+   Stop when `duration > 0` and `time.monotonic() - start_time >= duration`.
+4. For each frame: `data = make_frame(...)`; `seq = 0 if no_seq else sequence_for(frame_index)`;
+   for each port_address in `start .. start + universes - 1`:
+   if not `should_drop(frame_index, drop_every)`: `sock.sendto(build_artdmx(addr, data, seq), (host, port))`.
+   (A dropped frame is skipped for all universes but its sequence number is still consumed.)
+5. `KeyboardInterrupt` ends the loop quietly. Always close the socket. At the end print one line:
+   `f"sent {packets_sent} packets, {frames} frames, {universes} universe(s) to {host}:{port}"`. Return 0.
 
 ## 5. Known limitations (accepted for this experiment)
 
