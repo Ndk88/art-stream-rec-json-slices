@@ -257,23 +257,61 @@ Check platform with `sys.platform == "win32"`. Must never raise.
 ### 4.5 artnet/receiver.py
 
 ```python
+RECV_BUFSIZE = 2048
+SOCKET_TIMEOUT = 0.02
 def open_socket(host: str, port: int, reuse: bool = False, rcvbuf: int = 1 << 20) -> socket.socket
 def run(sock: socket.socket, stats: Stats, on_frame: Callable[[float], None],
         refresh_hz: float = 10.0, duration: float | None = None,
         clock: Callable[[], float] = time.monotonic) -> None
 ```
-Single thread. `sock.settimeout(0.02)`; loop: `recvfrom(2048)` (ignore `TimeoutError`),
-parse -> `stats.on_packet` or `stats.on_invalid`; call `on_frame(now)` at most
-`refresh_hz` times per second; return when `duration` elapsed. `KeyboardInterrupt`
-is NOT caught here.
+`open_socket`: `socket.socket(AF_INET, SOCK_DGRAM)`; if `reuse`: `SO_REUSEADDR = 1`;
+try `SO_RCVBUF = rcvbuf` (ignore `OSError`); `bind((host, port))`; return the socket.
+On bind failure close the socket and re-raise the `OSError`.
+
+`run` (single thread):
+```
+sock.settimeout(SOCKET_TIMEOUT)
+start = clock(); next_frame = start
+loop:
+    now = clock()
+    if duration is not None and now - start >= duration: return
+    try: raw, (ip, _port) = sock.recvfrom(RECV_BUFSIZE)
+    except (TimeoutError, ConnectionResetError): raw = None
+    if raw is not None:
+        now = clock()
+        try: stats.on_packet(parse_packet(raw), ip, now)
+        except ArtNetParseError: stats.on_invalid(now)
+    now = clock()
+    if now >= next_frame: on_frame(now); next_frame = now + 1.0 / refresh_hz
+```
+`ConnectionResetError` is ignored because Windows can raise it on UDP sockets.
+`KeyboardInterrupt` is NOT caught here.
 
 ### 4.6 sniffer.py
 
-Arguments: `--host` (default `0.0.0.0`), `--port` (6454), `--refresh` (10.0),
-`--rows` (default: terminal height minus 5, minimum 1), `--duration` (seconds, default none),
-`--reuse` (flag). On start: `enable_vt_mode`, hide cursor. On exit (normal, Ctrl+C or error):
-show cursor, print one summary line. `OSError` on bind -> clear message
-(`port 6454 is busy, close the other Art-Net app or use --reuse`), exit code 1.
+```python
+def parse_args(argv: list[str] | None) -> argparse.Namespace
+def default_rows() -> int          # max(1, shutil.get_terminal_size().lines - 5)
+def main(argv: list[str] | None = None) -> int
+if __name__ == "__main__": sys.exit(main())
+```
+Arguments: `--host` (default `0.0.0.0`), `--port` (int, 6454), `--refresh` (float, 10.0),
+`--rows` (int, default `default_rows()`), `--duration` (float, default None), `--reuse` (flag).
+
+`main`:
+1. Parse args. `bind = f"{host}:{port}"`.
+2. `open_socket(...)`. On `OSError as exc`: print to **stderr**
+   `f"error: cannot bind {bind}: {exc}. The port may be busy: close the other Art-Net app or use --reuse"`
+   and return 1.
+3. `stats = Stats()`, `enable_vt_mode()`, write `HIDE_CURSOR` to stdout.
+4. `on_frame(now)` = `write_frame(render_table(stats, now, bind, rows), sys.stdout)`.
+5. `run(...)` inside `try / except KeyboardInterrupt: pass / finally:` close socket,
+   write `SHOW_CURSOR` + `"\n"`, then print
+   `f"stopped: total {stats.total_packets}, invalid {stats.invalid_packets}, universes {len(stats.universes())}"`.
+6. Return 0.
+
+Always use `sys.stdout` / `sys.stderr` at call time (never store them in default arguments
+or module globals), so tests can redirect them with `contextlib.redirect_stdout`.
 
 ### 4.7 tools/send_test.py
 
