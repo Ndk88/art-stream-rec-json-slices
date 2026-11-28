@@ -202,18 +202,43 @@ def format_chip(chip: tuple[int, int, int, int] | None) -> str
 def strip_ansi(text: str) -> str
 def render_table(stats: Stats, now: float, bind: str, max_rows: int) -> str
 ```
-`render_table` layout (lines joined with "\n", no trailing newline):
+Module-level constants and private helpers (exact values):
+```python
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")        # used by strip_ansi
+OPCODE_ORDER = ("ArtDmx", "ArtNzs", "ArtPoll", "ArtPollReply", "ArtSync", "Unknown")
+CHIP_WIDTH = 32                                         # visible width of one formatted chip
+ROW_FMT = ("{univ:<9} {addr:>5}  {source:<15} {pps:>6} {seq:>5} {lost:>5} "
+           "{ooo:>5} {length:>5}  {chip1}  {chip2}")
+def _pad_visible(text: str, width: int) -> str          # pad with spaces to visible width (ignores ANSI)
+def _format_uptime(seconds: float) -> str               # int seconds -> "HH:MM:SS" (hours may exceed 99)
 ```
-Art-Net sniffer  bind 0.0.0.0:6454  uptime 00:01:23  total 12345  invalid 0
-ArtDmx 12000 | ArtNzs 0 | ArtPoll 3 | ArtPollReply 0 | ArtSync 0 | Unknown 0
-UNIV      ADDR   SOURCE           PPS    SEQ  LOST  OOO   LEN  CHIP 1                           CHIP 2
-0.0.0        0   192.168.1.10    44.0    123     0    0   416  <chip>                           <chip>
-... 7 more universes
+`format_chip((255, 128, 0, 10))` returns exactly
+`"\x1b[48;2;255;138;10m  \x1b[0m 255 128   0  10 | FF 80 00 0A"` (visible width 32).
+
+`render_table` (lines joined with "\n", no trailing newline):
+1. `f"Art-Net sniffer  bind {bind}  uptime {_format_uptime(up)}  total {stats.total_packets}  invalid {stats.invalid_packets}"`
+   where `up = now - stats.started_at`, or 0 if `started_at` is None.
+2. `" | ".join(f"{name} {count}")` over OPCODE_ORDER, missing names count as 0.
+3. Column header: `ROW_FMT.format(univ="UNIV", addr="ADDR", source="SOURCE", pps="PPS", seq="SEQ",
+   lost="LOST", ooo="OOO", length="LEN", chip1=_pad_visible("CHIP 1", CHIP_WIDTH), chip2="CHIP 2")`
+4. No universes: one line `waiting for Art-Net packets...` and stop.
+5. Else one row per universe from `stats.universes()`, at most `max_rows` rows:
+   `univ=label, addr=port_address, source=source_ip, pps=f"{pps:.1f}" or "stale",
+   seq=last_packet.sequence, lost=lost_total, ooo=reordered_total, length=last_packet.length,
+   chip1=_pad_visible(format_chip(get_chip(data, 0)), CHIP_WIDTH), chip2=format_chip(get_chip(data, 1))`.
+   Stale rows are wrapped: `"\x1b[2m" + row + "\x1b[0m"`.
+6. If there are more universes than `max_rows`: last line `f"... {hidden} more universes"`.
+
+Example (ANSI stripped, swatches show as two spaces):
 ```
-- Column widths are fixed; use f-string alignment.
-- At most `max_rows` universe rows; if more, last line is `... N more universes`.
-- Stale universes: the whole row wrapped in dim style `\x1b[2m ... \x1b[0m`, PPS shows `stale`.
-- No universes yet: a single line `waiting for Art-Net packets...` after the header lines.
+Art-Net sniffer  bind 0.0.0.0:6454  uptime 00:00:01  total 5  invalid 0
+ArtDmx 5 | ArtNzs 0 | ArtPoll 0 | ArtPollReply 0 | ArtSync 0 | Unknown 0
+UNIV       ADDR  SOURCE             PPS   SEQ  LOST   OOO   LEN  CHIP 1                            CHIP 2
+0.0.0         0  192.168.1.10       0.0     7     0     0   416     255 128   0  10 | FF 80 00 0A       1   2   3   4 | 01 02 03 04
+0.0.10       10  10.0.0.3           1.0     0     0     0     8       0   0   0   0 | 00 00 00 00       0   0   0   0 | 00 00 00 00
+... 3 more universes
+```
+(5 universes, `max_rows=2`.)
 
 ### 4.4 artnet/terminal.py
 
@@ -221,8 +246,13 @@ UNIV      ADDR   SOURCE           PPS    SEQ  LOST  OOO   LEN  CHIP 1           
 def enable_vt_mode() -> None       # Windows: ctypes SetConsoleMode with ENABLE_VIRTUAL_TERMINAL_PROCESSING (0x0004); no-op elsewhere or on failure
 HIDE_CURSOR = "\x1b[?25l"; SHOW_CURSOR = "\x1b[?25h"
 def write_frame(frame: str, stream: TextIO) -> None
-    # writes "\x1b[H" + each line + "\x1b[K" + "\n" ... + "\x1b[J", then flush
+    # writes exactly: "\x1b[H" + "".join(line + "\x1b[K\n" for line in frame.split("\n")) + "\x1b[J"
+    # as ONE stream.write call, then stream.flush()
 ```
+`enable_vt_mode` on Windows: `kernel32 = ctypes.windll.kernel32`, `h = kernel32.GetStdHandle(-11)`,
+read mode with `GetConsoleMode(h, ctypes.byref(mode))` (`mode = ctypes.c_uint32()`),
+then `SetConsoleMode(h, mode.value | 0x0004)`. Wrap everything in `try/except Exception: pass`.
+Check platform with `sys.platform == "win32"`. Must never raise.
 
 ### 4.5 artnet/receiver.py
 
