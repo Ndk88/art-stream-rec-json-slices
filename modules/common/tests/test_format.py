@@ -1,0 +1,208 @@
+"""Tests for common.format (task C01)."""
+
+import unittest
+
+from common.format import (
+    DEBUG_KEYS,
+    META_KEYS,
+    Layout,
+    PartInfo,
+    ShowInfo,
+    UniverseSlice,
+    build_debug,
+    build_meta,
+    decode_part,
+    dumps_compact,
+    encode_part,
+    make_layout,
+    max_chips_per_universe,
+    part_file_name,
+    plan_parts,
+    sanitize_name,
+    zip_base_name,
+)
+
+
+class TestFormat(unittest.TestCase):
+    def test_max_chips_per_universe(self) -> None:
+        for sc, expected in ((1, 128), (2, 127), (5, 127), (9, 126), (509, 1)):
+            with self.subTest(start_channel=sc):
+                self.assertEqual(max_chips_per_universe(sc), expected)
+
+    def test_make_layout_slices(self) -> None:
+        layout = make_layout(300, 0, 1, 0)
+        self.assertEqual(layout.chips_per_universe, 128)
+        self.assertEqual(layout.universes, 3)
+        self.assertEqual(layout.stride, 1200)
+        self.assertEqual(
+            layout.universe_slices(),
+            [
+                UniverseSlice(0, 0, 128, 0),
+                UniverseSlice(1, 128, 128, 0),
+                UniverseSlice(2, 256, 44, 0),
+            ],
+        )
+        self.assertEqual(layout.universe_slices()[-1].byte_count, 176)
+
+    def test_make_layout_single_universe(self) -> None:
+        layout = make_layout(104, 0, 1, 0)
+        self.assertEqual(layout.universes, 1)
+        self.assertEqual(layout.stride, 416)
+
+    def test_make_layout_partial_universes(self) -> None:
+        layout = make_layout(10, 5, 9, 4)
+        self.assertEqual(layout.universes, 3)
+        self.assertEqual(layout.universe_slices()[-1], UniverseSlice(7, 8, 2, 8))
+
+    def test_make_layout_value_errors(self) -> None:
+        bad = [
+            (0, 0, 1, 0),
+            (1, 0, 0, 0),
+            (1, 0, 510, 0),
+            (1, -1, 1, 0),
+            (1, 32768, 1, 0),
+            (1, 0, 1, 129),
+            (1, 0, 2, 128),
+            (1, 0, 1, -1),
+            (300, 32766, 1, 0),
+        ]
+        for args in bad:
+            with self.subTest(args=args):
+                with self.assertRaises(ValueError):
+                    make_layout(*args)
+        self.assertIsInstance(make_layout(256, 32766, 1, 0), Layout)
+
+    def test_part_file_name(self) -> None:
+        self.assertEqual(part_file_name(1), "seq_0001.json")
+        self.assertEqual(part_file_name(9999), "seq_9999.json")
+        for index in (0, 10000):
+            with self.subTest(index=index):
+                with self.assertRaises(ValueError):
+                    part_file_name(index)
+
+    def test_plan_parts(self) -> None:
+        self.assertEqual(
+            plan_parts(9000, 3600),
+            [
+                PartInfo("seq_0001.json", 1, 3600),
+                PartInfo("seq_0002.json", 3601, 3600),
+                PartInfo("seq_0003.json", 7201, 1800),
+            ],
+        )
+        self.assertEqual(plan_parts(3600, 3600), [PartInfo("seq_0001.json", 1, 3600)])
+        self.assertEqual(plan_parts(1, 3600), [PartInfo("seq_0001.json", 1, 1)])
+        with self.assertRaises(ValueError):
+            plan_parts(0, 10)
+
+    def test_build_meta(self) -> None:
+        info = ShowInfo(
+            "Crystal Links Model 1", "crystal_links_model_1_chip", "Random Loop", 2
+        )
+        meta = build_meta(
+            info,
+            make_layout(104, 0, 1, 0),
+            60,
+            plan_parts(360, 3600),
+            "3f2a1b4c-9d0e-4f61-8a2b-0c1d2e3f4a5b",
+            "2026-11-30T14:32:10+03:00",
+            "0.1.0",
+        )
+        self.assertEqual(tuple(meta), META_KEYS)
+        self.assertEqual(meta["seq_d"], "6.000")
+        self.assertEqual(meta["seq_f"], "360")
+        self.assertEqual(meta["seq_f_s"], "416")
+        self.assertEqual(meta["seq_v"], "2")
+        self.assertEqual(
+            meta["parts"], [{"file": "seq_0001.json", "first_f": "1", "frames": "360"}]
+        )
+
+    def test_build_meta_fps_and_parts(self) -> None:
+        info = ShowInfo(
+            "Crystal Links Model 1", "crystal_links_model_1_chip", "Random Loop", 2
+        )
+        layout = make_layout(104, 0, 1, 0)
+        meta = build_meta(
+            info,
+            layout,
+            44,
+            plan_parts(100, 44),
+            "3f2a1b4c-9d0e-4f61-8a2b-0c1d2e3f4a5b",
+            "2026-11-30T14:32:10+03:00",
+            "0.1.0",
+        )
+        self.assertEqual(meta["seq_d"], "2.273")
+        self.assertEqual(len(meta["parts"]), 3)
+        for fps in (0, 61):
+            with self.subTest(fps=fps):
+                with self.assertRaises(ValueError):
+                    build_meta(
+                        info, layout, fps, plan_parts(10, 10),
+                        "id", "2026-11-30T14:32:10+03:00", "0.1.0",
+                    )
+        with self.assertRaises(ValueError):
+            build_meta(
+                info, layout, 60, [], "id", "2026-11-30T14:32:10+03:00", "0.1.0"
+            )
+
+    def test_build_debug(self) -> None:
+        debug = build_debug({"missing_frames": 7, "lost_packets": 2}, "notes")
+        self.assertEqual(tuple(debug), DEBUG_KEYS)
+        self.assertEqual(debug["missing_frames"], "7")
+        self.assertEqual(debug["late_frames"], "0")
+        self.assertEqual(debug["developer_notes"], "notes")
+        for counters in ({"nope": 1}, {"developer_notes": 1}):
+            with self.subTest(counters=counters):
+                with self.assertRaises(ValueError):
+                    build_debug(counters, "notes")
+
+    def test_encode_part(self) -> None:
+        a = bytes([1, 2, 3, 4])
+        b = bytes([5, 6, 7, 8])
+        self.assertEqual(
+            encode_part([a, a, a, b, b, a], 4),
+            {"seq": [
+                {"d": [1, 2, 3, 4]}, {}, {}, {"d": [5, 6, 7, 8]}, {}, {"d": [1, 2, 3, 4]},
+            ]},
+        )
+        self.assertEqual(encode_part([a], 4), {"seq": [{"d": [1, 2, 3, 4]}]})
+        with self.assertRaises(ValueError):
+            encode_part([], 4)
+        with self.assertRaises(ValueError):
+            encode_part([a[:3]], 4)
+
+    def test_round_trip(self) -> None:
+        frames = [bytes([i % 3] * 8) for i in range(10)] + [bytes(8)] * 5
+        self.assertEqual(decode_part(encode_part(frames, 8)), frames)
+
+    def test_dumps_compact(self) -> None:
+        self.assertEqual(
+            dumps_compact({"seq": [{"d": [1, 2]}, {}]}), b'{"seq":[{"d":[1,2]},{}]}'
+        )
+        self.assertEqual(dumps_compact({"n": "Тест"}), '{"n":"Тест"}'.encode("utf-8"))
+
+    def test_sanitize_name(self) -> None:
+        cases = [
+            ("Random Colored Loop", "Random_Colored_Loop"),
+            ("  a--b  ", "a--b"),
+            ("Тест", "show"),
+            ("", "show"),
+            ("a//b..c", "a_b_c"),
+            ("_-x-_", "x"),
+            ("x" * 50, "x" * 40),
+            ("a" * 39 + " b", "a" * 39),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(sanitize_name(text), expected)
+
+    def test_zip_base_name(self) -> None:
+        self.assertEqual(
+            zip_base_name(
+                "Random Colored Loop", "3F2A1B4C-9d0e-4f61-8a2b-0c1d2e3f4a5b"
+            ),
+            "Random_Colored_Loop_3f2a1b4c",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
