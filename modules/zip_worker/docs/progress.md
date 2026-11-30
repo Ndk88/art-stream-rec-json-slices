@@ -5,10 +5,11 @@
 | U01  | unpacker/pipeline.py + tests               | done   |
 | U02  | unpacker/publish.py + tests                | done   |
 | U03  | unpacker/runner.py + tests                 | done   |
-| U04  | run_unpacker.py (CLI) + tests              | todo   |
+| U04  | run_unpacker.py (CLI) + tests              | done   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
 2026-11-30, U01, pipeline.py implemented per ARCHITECTURE 5; 11 tests pass in 0.17 s.
 2026-11-30, U02, publish.py implemented per ARCHITECTURE 6; 22 tests pass in 0.32 s.
 2026-11-30, U03, runner.py implemented per ARCHITECTURE 7; 33 tests pass in 0.40 s.
+2026-11-30, U04, run_unpacker.py implemented per ARCHITECTURE 8; 37 tests pass in 0.35 s.
