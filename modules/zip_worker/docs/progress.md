@@ -2,9 +2,10 @@
 
 | Task | Title                                      | Status |
 |------|--------------------------------------------|--------|
-| U01  | unpacker/pipeline.py + tests               | todo   |
+| U01  | unpacker/pipeline.py + tests               | done   |
 | U02  | unpacker/publish.py + tests                | todo   |
 | U03  | unpacker/runner.py + run_unpacker.py       | todo   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
+2026-11-30, U01, pipeline.py implemented per ARCHITECTURE 5; 11 tests pass in 0.17 s.
