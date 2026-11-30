@@ -1,11 +1,12 @@
 # Terminal rules (Windows 11, PowerShell)
 
 - Use `python`, not `python3`. Chain commands with `;`, never `&&`.
-- Run tests from the project root:
-  `python -m unittest discover -s tests -v`
-- The full test suite must finish in under 10 seconds.
-- NEVER start `sniffer.py` or `tools/send_test.py` without `--duration N` (N <= 5).
-  Without it they run forever and you will hang.
+- Always run commands from the repository root.
+- Run the tests of one module (replace `<module>` with `common`, `recorder` or `zip_worker`):
+  `python -m unittest discover -s modules/<module>/tests -t modules -v`
+- The full test suite of a module must finish in under 10 seconds.
+- NEVER start GUI apps (`modules/recorder/recorder.py`) or long-running loops
+  (`modules/zip_worker/unpacker.py` without `--once`). They run forever and you will hang.
 - Never delete files or folders with shell commands.
 - Git: only `git status` and `git diff` are allowed. The user commits and pushes.
 - Do not change environment variables, system settings or firewall rules.

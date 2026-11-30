@@ -1,11 +1,20 @@
-# Project: artnet-sniffer
+# Project: art-stream-rec-json-slices
 
-Experimental Art-Net receiver. Listens on UDP 0.0.0.0:6454, parses Art-Net packets,
-shows a live in-place table in the terminal (per universe: packets/s, sequence loss,
-first 2 RGBW chips as color swatch + dec + hex).
+Records Art-Net light shows into the JSON v1 format (zip of part files) and unpacks
+them on the server for Unreal Engine.
 
-- Design source of truth: `docs/ARCHITECTURE.md`. Read it at the start of every task.
-- Project status: `docs/progress.md`. Read it at the start of every task.
-- Work items: `docs/tasks/Txx-*.md`. Do ONLY what the current task file says.
-- Target: Python 3.13, Windows 11, PowerShell.
-- Architecture is decided by the user (with a separate reviewer). Your job is implementation.
+Modules (all under `modules/`, which is the import root):
+- `common/` — shared pure logic: Art-Net protocol, JSON v1 format, validation.
+- `recorder/` — tkinter app that records Art-Net into a v1 zip.
+- `zip_worker/` — console unpacker: incoming zip -> validated show folder.
+- `artnet_sniffer/` — finished experiment. FROZEN: never read or change it unless the task says so.
+
+Every task names ONE module. Before starting, read in this order:
+1. the task file `modules/<module>/docs/tasks/<ID>-*.md`
+2. `docs/JSON-V1-SPEC.md` (format, shared by all modules)
+3. `modules/<module>/docs/ARCHITECTURE.md` (design source of truth for the module)
+4. `modules/<module>/docs/progress.md`
+
+Do ONLY what the current task file says.
+Target: Python 3.13, Windows 11, PowerShell.
+Architecture is decided by the user (with a separate reviewer). Your job is implementation.
