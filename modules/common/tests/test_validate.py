@@ -77,6 +77,11 @@ class TestValidateMeta(unittest.TestCase):
                 doc["meta"][key] = value
                 self.assertIn(message, validate_meta(doc))
 
+    def test_validate_meta_missing_parts(self) -> None:
+        doc = good_doc()
+        del doc["meta"]["parts"]
+        self.assertEqual(validate_meta(doc), ["meta: missing key 'parts'"])
+
     def test_validate_meta_parts(self) -> None:
         cases = (
             ([], "meta: 'parts' must be a non-empty list"),

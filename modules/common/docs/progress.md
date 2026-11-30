@@ -13,3 +13,4 @@
 2026-11-30 C01: format.py + test_format.py; 37 tests pass. format.py 289 lines (over soft limit, accepted by reviewer).
 
 2026-11-30 C02: validate.py + test_validate.py; 48 tests pass. validate.py 252 lines (slightly over soft limit, kept readable).
+2026-11-30 Review fix (reviewer): validate_meta reports missing 'parts' key; +1 test (49 pass).

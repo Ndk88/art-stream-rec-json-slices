@@ -53,11 +53,9 @@ def _check_keys(meta: dict[str, object], debug: dict[str, object]) -> list[str]:
     """Stage 2: report missing keys and values that are not strings."""
     errors: list[str] = []
     for key in META_KEYS:
-        if key == "parts":
-            continue
         if key not in meta:
             errors.append(f"meta: missing key '{key}'")
-        elif not isinstance(meta[key], str):
+        elif key != "parts" and not isinstance(meta[key], str):
             errors.append(f"meta: '{key}' must be a string")
     for key in DEBUG_KEYS:
         if key not in debug:

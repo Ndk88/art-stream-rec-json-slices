@@ -181,7 +181,8 @@ Returns **at most one** error, the first found:
 - for part i = 1, 2, ... (1-based):
   - not a dict with exactly the keys file, first_f, frames, all str values ->
     `meta: part <i> must have string keys file, first_f, frames`
-  - `file != part_file_name(i)` -> `meta: part <i> file must be '<expected>'`
+  - `file != f"seq_{i:04d}.json"` -> `meta: part <i> file must be '<expected>'`
+    (do not call `part_file_name` here: it raises above 9999, validation must never raise)
   - `_to_int(first_f)` != expected first (1 for part 1, then previous first + previous frames) ->
     `meta: part <i> first_f must be <expected>`
   - `_to_int(frames)` is None or < 1 -> `meta: part <i> frames must be >= 1`
