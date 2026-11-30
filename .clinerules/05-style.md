@@ -6,6 +6,6 @@
   Art-Net constants in `common/protocol.py`), imported elsewhere.
 - No global mutable state. Pass time in as `now: float` so logic is testable without sleeping.
 - Library code never prints and never touches tkinter. Only entry points
-  (`recorder.py`, `unpacker.py`) print; only `modules/recorder/ui/` imports tkinter.
+  (`run_recorder.py`, `run_unpacker.py`) print; only `modules/recorder/ui/` imports tkinter.
 - Tests: `unittest` only, one test file per source file, method names `test_<behavior>`.
 - Prefer small pure functions over clever code. Readability beats brevity.
