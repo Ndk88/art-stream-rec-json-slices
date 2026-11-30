@@ -43,7 +43,7 @@ NEW -> STABLE -> CHECKED -> EXTRACTED -> VALIDATED -> PUBLISHED
 ```
 modules/zip_worker/
   __init__.py              empty
-  run_unpacker.py          U03  CLI entry point
+  run_unpacker.py          U04  CLI entry point
   unpacker/
     __init__.py            empty
     pipeline.py            U01  folders, stability, archive check, extraction
@@ -54,6 +54,7 @@ modules/zip_worker/
     test_pipeline.py       U01
     test_publish.py        U02
     test_runner.py         U03
+    test_run_unpacker.py   U04
   working_zips_area/       demo root folder (not used by tests)
   docs/  ARCHITECTURE.md  progress.md  tasks/
 ```
@@ -209,16 +210,144 @@ if old is not None:
   write `json.dumps(data, ensure_ascii=False)` (UTF-8) to `status/<name>.json.tmp`, then
   `os.replace` it to `status/<name>.json`. UE never sees a half-written status file.
 
-## 7. unpacker/runner.py and run_unpacker.py (U03, outline)
+## 7. unpacker/runner.py (U03)
 
-- At start: `ensure_folders`, delete leftovers in work/, take a lock file
-  `<root>/unpacker.lock` (second instance exits with a message).
-- Loop every `--poll` seconds (default 1.0): candidates -> stability -> process one archive
-  end to end -> next. Any unexpected exception while processing one archive -> reject it with
-  `internal error: <text>`; the loop never dies on one bad file.
-- `publish` raising OSError (e.g. UE has a file of the old show open) is not a rejection:
-  delete the work folder, keep the zip in incoming/ and retry on the next polls;
-  after 5 failed attempts reject with `publish failed: <text>`.
-- Log: one line per state change to stdout and `<root>/unpacker.log`.
-- CLI: `--root` (required), `--poll`, `--once` (process what is there, then exit),
-  `--max-zip-mb`, `--max-files`, `--max-total-mb`.
+### 7.1 Constants and helpers
+
+```python
+LOCK_NAME: str = "unpacker.lock"
+LOG_NAME: str = "unpacker.log"
+MAX_PUBLISH_ATTEMPTS: int = 5
+
+def acquire_lock(path: Path) -> BinaryIO | None
+def release_lock(handle: BinaryIO) -> None
+def clean_work(paths: Paths) -> None
+```
+Lock = an OS lock on an open file, so it disappears automatically if the process dies
+(a plain "file exists" check would block forever after a crash):
+```
+acquire_lock(path):
+    handle = open(path, "a+b")
+    try:
+        if sys.platform == "win32":
+            import msvcrt; handle.seek(0); msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl; fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close(); return None
+    return handle
+
+release_lock(handle):
+    on win32: handle.seek(0); msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  (ignore OSError)
+    handle.close()
+```
+`clean_work`: delete every entry in `work/` (folders with `shutil.rmtree(..., ignore_errors=True)`,
+files with `unlink(missing_ok=True)`).
+
+### 7.2 Runner
+
+```python
+class Runner:
+    def __init__(self, paths: Paths, limits: Limits, log: Callable[[str], None],
+                 now_text: Callable[[], str], assume_stable: bool = False) -> None
+    def poll_once(self) -> int
+    def process(self, zip_path: Path) -> bool
+```
+`log` receives finished lines; `now_text()` returns the current time as text (ISO 8601).
+Both are injected so the runner has no clock and no print of its own.
+Private state: `_stability = StabilityTracker()`, `_failures: dict[str, int] = {}`
+(publish attempts per show name).
+
+Log lines (exact): `f"{now_text()} {name}: published"`,
+`f"{now_text()} {name}: rejected: {errors[0]}"`,
+`f"{now_text()} {name}: publish retry {attempts}: {exc}"`.
+
+```
+poll_once():
+    finished = 0
+    for zip_path in list_candidates(paths.incoming):
+        if not assume_stable and not _stability.is_stable(zip_path): continue
+        if process(zip_path): finished += 1
+    return finished
+
+process(zip_path) -> bool:                      # False = retry later
+    name = show_name(zip_path); work = paths.work / name
+    try:
+        _status(name, STATE_PROCESSING, "")
+        errors = check_archive(zip_path, limits)
+        if not errors:
+            if work.exists(): shutil.rmtree(work)
+            extract_archive(zip_path, work)
+            errors = validate_extracted(work)
+        if errors: return _reject(zip_path, name, errors)
+        try:
+            publish(work, paths, name, re.sub(r"[^0-9A-Za-z]", "", now_text()))
+        except OSError as exc:
+            shutil.rmtree(work, ignore_errors=True)
+            attempts = _failures.get(name, 0) + 1; _failures[name] = attempts
+            if attempts < MAX_PUBLISH_ATTEMPTS:
+                log(retry line); return False
+            return _reject(zip_path, name, [f"publish failed: {exc}"])
+        accept(zip_path, paths); _finish(zip_path, name)
+        _status(name, STATE_PUBLISHED, ""); log(published line); return True
+    except Exception as exc:                    # one bad archive must never stop the loop
+        shutil.rmtree(work, ignore_errors=True)
+        return _reject(zip_path, name, [f"internal error: {exc}"])
+
+_reject(zip_path, name, errors) -> bool:
+    shutil.rmtree(paths.work / name, ignore_errors=True)
+    try: reject(zip_path, paths, errors)
+    except OSError as exc: log(f"{now_text()} {name}: cannot move to rejected: {exc}")
+    _finish(zip_path, name); _status(name, STATE_REJECTED, errors[0]); log(rejected line)
+    return True
+
+_finish(zip_path, name): _stability.forget(zip_path); _failures.pop(name, None)
+_status(name, state, error): write_status(paths, name, state, error, now_text());
+    on OSError only log f"{now_text()} {name}: cannot write status: {exc}"
+```
+Import `publish` and `validate_extracted` by name into runner.py (tests replace them with
+`unittest.mock.patch("zip_worker.unpacker.runner.publish", ...)`).
+
+## 8. run_unpacker.py (U04)
+
+```python
+MB: int = 1024 * 1024
+def parse_args(argv: list[str] | None) -> argparse.Namespace
+def now_text() -> str        # datetime.now().astimezone().replace(microsecond=0).isoformat()
+def main(argv: list[str] | None = None) -> int
+if __name__ == "__main__": sys.exit(main())
+```
+At the top, before the project imports:
+`sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`.
+
+Arguments: `--root` (required), `--poll` (float, 1.0), `--once` (flag), `--max-zip-mb` (int, 200),
+`--max-files` (int, 1000), `--max-total-mb` (int, 4096).
+
+```
+main(argv):
+    args = parse_args(argv); paths = Paths(Path(args.root)); ensure_folders(paths)
+    lock = acquire_lock(paths.root / LOCK_NAME)
+    if lock is None:
+        print(f"error: another unpacker is already running for {paths.root}", file=sys.stderr)
+        return 1
+    limits = Limits(args.max_zip_mb * MB, args.max_files, args.max_total_mb * MB)
+    log_file = open(paths.root / LOG_NAME, "a", encoding="utf-8")
+    log(line) = print(line, flush=True); log_file.write(line + "\n"); log_file.flush()
+    try:
+        clean_work(paths)
+        runner = Runner(paths, limits, log, now_text, assume_stable=args.once)
+        log(f"{now_text()} started: root {paths.root}")
+        while True:
+            runner.poll_once()
+            if args.once: break
+            time.sleep(args.poll)
+    except KeyboardInterrupt: pass
+    finally:
+        log(f"{now_text()} stopped"); log_file.close(); release_lock(lock)
+    return 0
+```
+`--once` sets `assume_stable=True`: one scan cannot see a file "unchanged twice", and
+`--once` is meant for files that are already complete.
+
+Example `.bat` line (Windows):
+`python D:\art-stream-rec-json-slices\modules\zip_worker\run_unpacker.py --root D:\art-stream`

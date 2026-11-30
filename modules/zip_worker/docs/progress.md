@@ -4,7 +4,8 @@
 |------|--------------------------------------------|--------|
 | U01  | unpacker/pipeline.py + tests               | done   |
 | U02  | unpacker/publish.py + tests                | done   |
-| U03  | unpacker/runner.py + run_unpacker.py       | todo   |
+| U03  | unpacker/runner.py + tests                 | todo   |
+| U04  | run_unpacker.py (CLI) + tests              | todo   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->

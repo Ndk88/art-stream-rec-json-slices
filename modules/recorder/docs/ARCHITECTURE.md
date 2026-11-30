@@ -257,15 +257,65 @@ _take(tick_time) -> (frame, missing, partial):
     return frame, False, stale > 0
 ```
 
-## 6. core/writer.py (R03, outline)
+## 6. core/writer.py (R03)
 
-- `PartWriter(temp_dir, stride, frames_per_part)`: `add_frame(frame)`; every
-  `frames_per_part` frames it encodes the part (`encode_part`), checks it with `validate_part`
-  and writes `seq_NNNN.json` (`dumps_compact`) into `temp_dir`. Memory holds one part at most.
-- `finish(...) -> Path`: writes the last part, builds `meta.json` (`build_meta`,
-  `build_debug`), checks it with `validate_meta`, zips everything (`ZIP_DEFLATED`, level 9)
-  as `<out_dir>/<zip_base_name>.zip.part`, renames it to `.zip`, deletes `temp_dir`.
-- `frames_per_part = part_seconds * fps`.
+Why streaming: encoding a whole 12-universe part (22 million values) in one `json.dumps`
+call blocks the worker loop for ~1.6 s, packets pile up in the socket buffer and get wrong
+arrival times. Writing each frame as it comes costs ~0.35 ms per frame (2% of a 60 fps budget).
+
+```python
+ZIP_LEVEL: int = 9
+
+class PartWriter:
+    def __init__(self, temp_dir: Path, stride: int, frames_per_part: int) -> None
+    # public attributes: temp_dir, stride, frames_per_part,
+    #                    parts: list[PartInfo] (closed parts), frames_total: int
+    def add_frame(self, frame: bytes) -> None
+    def finish(self, out_dir: Path, info: ShowInfo, layout: Layout, fps: int,
+               counters: Mapping[str, int], developer_notes: str, seq_id: str,
+               recorded_at: str, recorder_version: str) -> Path
+    def abort(self) -> None
+```
+Private state: `_file: BinaryIO | None` (open part file), `_part_frames: int`,
+`_prev: bytes | None` (previous frame of the open part).
+
+`__init__`: ValueError if stride < 1 or frames_per_part < 1.
+`temp_dir.mkdir(parents=True, exist_ok=False)` (an existing folder raises FileExistsError).
+
+`add_frame(frame)` — must produce files byte-identical to
+`dumps_compact(encode_part(frames_of_that_part, stride))`:
+```
+if len(frame) != stride: raise ValueError
+if _file is None:                                   # start a new part
+    open temp_dir / part_file_name(len(parts) + 1) for "wb"; write b'{"seq":['
+    _part_frames = 0; _prev = None
+else:
+    write b","
+if frame == _prev: write b"{}"
+else: write b'{"d":' + dumps_compact(list(frame)) + b"}"; _prev = frame
+_part_frames += 1; frames_total += 1
+if _part_frames == frames_per_part: _close_part()
+```
+`_close_part()`: write `b"]}"`, close the file, `_file = None`, append
+`PartInfo(part_file_name(len(parts) + 1), frames_total - _part_frames + 1, _part_frames)`.
+
+`finish(...)`, in this order:
+1. Close the open part if any.
+2. ValueError("no frames recorded") if `parts` is empty;
+   ValueError if `layout.stride != stride`.
+3. Self-check: for each part `json.loads` its file and `validate_part(doc, file, stride, frames)`;
+   first error -> `raise ValueError(error)`. (Takes ~1.5 s per minute of 12 universes; fine at the end.)
+4. `doc = {"meta": build_meta(info, layout, fps, parts, seq_id, recorded_at, recorder_version),
+   "debug": build_debug(counters, developer_notes)}`; `validate_meta(doc)` error -> ValueError.
+   Write `temp_dir / "meta.json"` = `dumps_compact(doc)`.
+5. `out_dir.mkdir(parents=True, exist_ok=True)`; `base = zip_base_name(info.sequence_name, seq_id)`.
+   Write `out_dir / (base + ".zip.part")` with `zipfile.ZipFile(..., "w", ZIP_DEFLATED,
+   compresslevel=ZIP_LEVEL)`: parts in order (`zf.write(file, arcname=name)`), then meta.json.
+6. `os.replace` the `.zip.part` to `out_dir / (base + ".zip")`.
+7. `shutil.rmtree(temp_dir, ignore_errors=True)`; return the `.zip` path.
+On any error before step 7 the temp folder is kept (useful for debugging).
+
+`abort()`: close the open file if any, `shutil.rmtree(temp_dir, ignore_errors=True)`.
 
 ## 7. core/settings.py and core/worker.py (R04, outline)
 
