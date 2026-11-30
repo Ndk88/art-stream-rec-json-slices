@@ -308,7 +308,7 @@ if _part_frames == frames_per_part: _close_part()
 4. `doc = {"meta": build_meta(info, layout, fps, parts, seq_id, recorded_at, recorder_version),
    "debug": build_debug(counters, developer_notes)}`; `validate_meta(doc)` error -> ValueError.
    Write `temp_dir / "meta.json"` = `dumps_compact(doc)`.
-5. `out_dir.mkdir(parents=True, exist_ok=True)`; `base = zip_base_name(info.sequence_name, seq_id)`.
+5. `out_dir.mkdir(parents=True, exist_ok=True)`; `base = zip_base_name(info.installation_name, info.sequence_name, info.sequence_version)`.
    Write `out_dir / (base + ".zip.part")` with `zipfile.ZipFile(..., "w", ZIP_DEFLATED,
    compresslevel=ZIP_LEVEL)`: parts in order (`zf.write(file, arcname=name)`), then meta.json.
 6. `os.replace` the `.zip.part` to `out_dir / (base + ".zip")`.

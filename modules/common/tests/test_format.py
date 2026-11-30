@@ -197,11 +197,10 @@ class TestFormat(unittest.TestCase):
 
     def test_zip_base_name(self) -> None:
         self.assertEqual(
-            zip_base_name(
-                "Random Colored Loop", "3F2A1B4C-9d0e-4f61-8a2b-0c1d2e3f4a5b"
-            ),
-            "Random_Colored_Loop_3f2a1b4c",
+            zip_base_name("Crystal Links Model 1", "Random Colored Loop", 2),
+            "Crystal_Links_Model_1_Random_Colored_Loop_v2",
         )
+        self.assertEqual(zip_base_name("", "Тест", 1), "show_show_v1")
 
 
 if __name__ == "__main__":

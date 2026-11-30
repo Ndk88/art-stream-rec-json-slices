@@ -33,12 +33,16 @@ Key decisions:
 | Compression | `ZIP_DEFLATED`, level 9 |
 | Entries | exactly one `meta.json` + one or more `seq_NNNN.json`, no folders |
 | Part names | `seq_0001.json`, `seq_0002.json`, ... (4 digits, 1-based, no gaps) |
-| Base name | `<sanitized seq_n>_<first 8 hex chars of seq_id without dashes>` |
+| Base name | `<sanitized inst_n>_<sanitized seq_n>_v<seq_v>` |
 | Sanitizing | 1) every char not in `A-Z a-z 0-9 _ -` becomes `_`; 2) runs of `_` collapse to one; 3) strip `_` and `-` from both ends; 4) cut to 40 chars; 5) strip `_` and `-` from both ends again; 6) empty result -> `show` |
-| seq_id part | remove `-`, take first 8 chars, lower case |
 | Atomic write | write `<base_name>.zip.part`, then rename to `<base_name>.zip` when complete |
 
-Example: `seq_n = "Random Colored Loop"`, `seq_id = "3f2a1b4c-9d0e-..."` -> `Random_Colored_Loop_3f2a1b4c.zip`.
+Example: `inst_n = "Crystal Links Model 1"`, `seq_n = "Random Colored Loop"`, `seq_v = "2"` ->
+`Crystal_Links_Model_1_Random_Colored_Loop_v2.zip`.
+
+The same base name means the same show: recording the same installation + sequence + version
+again replaces the old show on the server (and the old zip in the recorder's output folder).
+A new version number gives a new show next to the old one.
 
 ## 3. meta.json
 

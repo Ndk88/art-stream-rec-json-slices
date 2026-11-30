@@ -86,7 +86,7 @@ class TestPartWriter(unittest.TestCase):
         for frame in frames_abc():
             w.add_frame(frame)
         z = self.finish(w)
-        self.assertEqual(z, self.out / "Random_Loop_3f2a1b4c.zip")
+        self.assertEqual(z, self.out / "Inst_Random_Loop_v3.zip")
         self.assertEqual([p.name for p in self.out.iterdir()], [z.name])
         self.assertFalse(self.temp.exists())
         self.assertEqual(w.parts[-1], PartInfo("seq_0003.json", 7, 1))
@@ -128,7 +128,7 @@ class TestPartWriter(unittest.TestCase):
         w2.add_frame(bytes(12))
         with self.assertRaises(ValueError):
             self.finish(w2)
-        self.assertFalse((self.out / "Random_Loop_3f2a1b4c.zip").exists())
+        self.assertFalse((self.out / "Inst_Random_Loop_v3.zip").exists())
         w2.abort()
 
     def test_abort(self):

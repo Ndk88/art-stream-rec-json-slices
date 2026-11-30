@@ -130,8 +130,8 @@ def dumps_compact(obj: object) -> bytes
 def sanitize_name(text: str) -> str
     # Exactly the 6 steps of spec section 2 ("Sanitizing" row).
 
-def zip_base_name(sequence_name: str, seq_id: str) -> str
-    # f"{sanitize_name(sequence_name)}_{seq_id.replace('-', '')[:8].lower()}"
+def zip_base_name(installation_name: str, sequence_name: str, sequence_version: int) -> str
+    # f"{sanitize_name(installation_name)}_{sanitize_name(sequence_name)}_v{sequence_version}"
 ```
 
 ## 4. validate.py

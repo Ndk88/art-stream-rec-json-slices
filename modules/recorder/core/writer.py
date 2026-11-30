@@ -127,7 +127,7 @@ class PartWriter:
             raise ValueError(errors[0])
         (self.temp_dir / META_FILE).write_bytes(dumps_compact(doc))
         out_dir.mkdir(parents=True, exist_ok=True)
-        base = zip_base_name(info.sequence_name, seq_id)
+        base = zip_base_name(info.installation_name, info.sequence_name, info.sequence_version)
         partial = out_dir / (base + ZIP_SUFFIX + PARTIAL_SUFFIX)
         with zipfile.ZipFile(
             partial, "w", zipfile.ZIP_DEFLATED, compresslevel=ZIP_LEVEL

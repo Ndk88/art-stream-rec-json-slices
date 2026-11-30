@@ -284,6 +284,6 @@ def sanitize_name(text: str) -> str:
     return name or "show"
 
 
-def zip_base_name(sequence_name: str, seq_id: str) -> str:
-    """Zip base name: sanitized name + first 8 chars of seq_id without dashes."""
-    return f"{sanitize_name(sequence_name)}_{seq_id.replace('-', '')[:8].lower()}"
+def zip_base_name(installation_name: str, sequence_name: str, sequence_version: int) -> str:
+    """Zip / show folder base name: '<installation>_<sequence>_v<version>' (spec section 2)."""
+    return f"{sanitize_name(installation_name)}_{sanitize_name(sequence_name)}_v{sequence_version}"
