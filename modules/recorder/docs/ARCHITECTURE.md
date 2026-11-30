@@ -45,6 +45,7 @@ Dependency direction: `common` <- `core.assembler` <- `core.session` <- `core.wr
 ```
 worker thread:
   UDP packet -> parse_packet -> FrameAssembler.on_packet      (assembler: R01)
+              if it returned True -> RecordingSession.on_source_frame(latest_complete(), now)
   every loop -> RecordingSession.tick(now) -> frames -> PartWriter.add_frame
   ~10 Hz     -> status snapshot -> queue.Queue -> UI
 UI thread (tkinter mainloop):
@@ -54,15 +55,21 @@ UI thread (tkinter mainloop):
 
 Frame model (decided):
 - **Source frame** = all universes of the layout received at least once since the previous
-  source frame ("complete"). Built by the assembler.
+  source frame ("complete"). Built by the assembler; the worker passes it to the session
+  together with its arrival time.
 - **Recorded frame** = what the recorder's own clock takes at `fps` ticks per second.
-  Wait mode ON (default): the latest complete source frame; if no new one arrived since the
-  previous tick, the previous frame is repeated and `missing_frames += 1`.
+  Wait mode ON (default): for each tick the session picks the newest source frame that
+  arrived **at or before the tick's own time** (not "now" of the loop, which can be late);
+  if it is the same source frame as for the previous tick, `missing_frames += 1`.
   Wait mode OFF: `assembler.snapshot()`; if any universe had no packet since the previous tick,
   `partial_source_frames += 1`.
-- The clock starts at the first complete source frame (or first packet in wait-off mode)
-  **plus half a frame period**, so ticks fall between source frames and network jitter
-  does not cause double/skipped frames when the source runs at the same fps.
+- Clock phase (wait mode): the session waits for 5 source frames, measures the source period
+  from them and puts the first tick **half a source period after the first source frame**.
+  Ticks then fall between source frames, so jitter cannot cause doubled/skipped frames
+  (verified by simulation: 60->60, 30->30, 60->30 fps with 6 ms network and 15 ms loop jitter).
+  Recording still begins with the very first source frame (the 5 frames are kept in history).
+- Recording always starts on the first source data after "Start record"
+  (the old "Start recording on first packet" checkbox is not needed).
 
 ## 4. core/assembler.py (R01)
 
@@ -143,18 +150,112 @@ It does not change `complete_count` or `_latest`.
 `packets = 0`, `lost = 0` (keep `data`, `sequence`, `last_seen`); `_pending` and `_stale` =
 all ports; `_latest = None` (recording waits for a NEW complete frame).
 
-## 5. core/session.py (R02, outline)
+## 5. core/session.py (R02)
 
-- `FrameClock(fps, start)`: tick i is due at `start + i / fps`; `due(now)` returns how many
-  ticks became due since the previous call (computed from absolute time, no drift).
-- `RecordingSession(assembler, fps, wait_complete, skip_frames, duration_frames)` with states
-  `ARMED` (waiting for the first complete frame / first packet) -> `RECORDING` ->
-  `DONE` (duration reached) or `STOPPED` (user). `duration_frames = 0` means manual stop.
-- `tick(now) -> list[bytes]`: frames to append to the writer (usually 0 or 1).
-- First `skip_frames` recorded frames are dropped (`post_skip_frames`).
-- Counters for debug: `missing_frames`, `partial_source_frames`, `first_frame_partial`,
-  `post_skip_frames`; `recorded_frames_raw = assembler.complete_count`,
-  `lost_packets = assembler.lost_packets()`.
+### 5.1 Constants
+
+```python
+ARMED: str = "armed"            # waiting for source data
+RECORDING: str = "recording"
+DONE: str = "done"              # duration reached
+STOPPED: str = "stopped"        # stopped by the user
+CLOCK_EPSILON: float = 1e-9
+HISTORY_SIZE: int = 32          # source frames kept for tick selection
+ARM_FRAMES: int = 5             # source frames needed to measure the source period
+```
+
+### 5.2 FrameClock
+
+```python
+class FrameClock:
+    def __init__(self, fps: int, start: float) -> None
+    def due(self, now: float) -> list[float]
+```
+Tick i (i = 0, 1, 2, ...) is at `start + i / fps`. `due(now)` returns the times of the ticks
+that became due since the previous call, oldest first, and remembers how many it has given:
+- `now < start` -> `[]`
+- `total = math.floor((now - start) * fps + CLOCK_EPSILON) + 1` (ticks due up to now);
+  return `[start + i / fps for i in range(given, total)]`, then `given = max(given, total)`.
+Always compute from `start` and `i` (never add 1/fps repeatedly: that drifts).
+
+### 5.3 SessionCounters and RecordingSession
+
+```python
+@dataclass
+class SessionCounters:
+    missing_frames: int = 0
+    partial_source_frames: int = 0
+    first_frame_partial: int = 0
+    post_skip_frames: int = 0
+
+class RecordingSession:
+    def __init__(self, assembler: FrameAssembler, fps: int, wait_complete: bool = True,
+                 skip_frames: int = 0, duration_frames: int = 0) -> None
+    # public attributes: assembler, fps, wait_complete, skip_frames, duration_frames,
+    #                    state (starts ARMED), frames_out (starts 0), counters (SessionCounters)
+    def on_source_frame(self, frame: bytes, now: float) -> None
+    def tick(self, now: float) -> list[bytes]
+    def stop(self) -> None
+    def debug_counters(self) -> dict[str, int]
+```
+Private state: `_clock: FrameClock | None = None`,
+`_history: deque[tuple[float, int, bytes]] = deque(maxlen=HISTORY_SIZE)` holding
+`(arrival time, source index, frame)`, `_source_index = 0`, `_last_index = 0`.
+
+`__init__`: ValueError if fps not in 1..MAX_FPS, or skip_frames < 0, or duration_frames < 0.
+Calls `assembler.reset_counters()`. `duration_frames = 0` means "until stop()".
+
+`on_source_frame(frame, now)`: `_source_index += 1`; append `(now, _source_index, frame)`.
+
+`stop()`: if state is ARMED or RECORDING -> STOPPED. Otherwise nothing.
+
+`debug_counters()` returns exactly these keys:
+`post_skip_frames`, `missing_frames`, `partial_source_frames`, `first_frame_partial` (from
+`counters`), `recorded_frames_raw = assembler.complete_count`,
+`lost_packets = assembler.lost_packets()`.
+
+Pseudocode (implement exactly this logic):
+
+```
+tick(now):
+    if state in (DONE, STOPPED): return []
+    if state == ARMED and not _arm(now): return []
+    out = []
+    for tick_time in _clock.due(now):
+        frame, missing, partial = _take(tick_time)
+        if counters.post_skip_frames < skip_frames:
+            counters.post_skip_frames += 1
+            continue                          # skipped frames do not touch other counters
+        if missing: counters.missing_frames += 1
+        if partial:
+            counters.partial_source_frames += 1
+            if frames_out == 0: counters.first_frame_partial = 1
+        out.append(frame); frames_out += 1
+        if duration_frames > 0 and frames_out >= duration_frames:
+            state = DONE; break
+    return out
+
+_arm(now) -> bool:
+    if wait_complete:
+        if len(_history) < ARM_FRAMES: return False
+        first_time = _history[0][0]
+        period = (_history[ARM_FRAMES - 1][0] - first_time) / (ARM_FRAMES - 1)
+        start = first_time + period / 2
+    else:
+        if no universe in assembler.universe_status(now) has packets > 0: return False
+        start = now + 0.5 / fps
+    _clock = FrameClock(fps, start); state = RECORDING; return True
+
+_take(tick_time) -> (frame, missing, partial):
+    if wait_complete:
+        chosen = _history[0]
+        for item in _history:                 # history is in arrival order
+            if item[0] <= tick_time: chosen = item
+        missing = (chosen[1] == _last_index); _last_index = chosen[1]
+        return chosen[2], missing, False
+    frame, stale = assembler.snapshot()
+    return frame, False, stale > 0
+```
 
 ## 6. core/writer.py (R03, outline)
 
@@ -188,5 +289,5 @@ label "in development").
 Output folder + Browse.
 
 Right column: IP, UDP port, Start/Stop server, universe status table, Start/Stop record,
-checkboxes "Start recording on first packet" and "Wait for complete source frames",
+checkbox "Wait for complete source frames" (default on),
 progress bar (when duration > 0), log lines.

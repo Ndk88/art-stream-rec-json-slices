@@ -143,18 +143,71 @@ Write every entry with `(dest / name).write_bytes(zf.read(name))`: all names exc
 Entry names are safe here because `validate_zip_listing` allows only `meta.json` and
 `seq_NNNN.json`.
 
-## 6. unpacker/publish.py (U02, outline)
+## 6. unpacker/publish.py (U02)
 
-- `validate_extracted(folder) -> list[str]`: read and `json.loads` meta.json
-  (`validate_meta`), the set of `seq_*.json` files must equal the files in `meta.parts`,
-  each part: `json.loads` + `validate_part(doc, file, stride, frames)`. One part in memory at a time.
-- `publish(work_folder, paths, name)`: if `shows/<name>` exists, rename it to
-  `work/_old_<name>_<timestamp>`; rename `work_folder` to `shows/<name>`; delete the old folder
-  (retry later if Windows refuses because UE has a file open).
-- `reject(zip_path, paths, errors)`: move zip to rejected/ (replace an existing file with the
-  same name), write `<zip name>.error.txt` (one error per line), delete `work/<name>` if present.
-- `write_status(paths, name, state, error, now_text)`: `status/<name>.json` =
-  `{"name", "state", "error", "updated"}`, written via a temp file + `os.replace`.
+### 6.1 Constants
+
+```python
+STATE_PROCESSING: str = "processing"
+STATE_PUBLISHED: str = "published"
+STATE_REJECTED: str = "rejected"
+```
+
+### 6.2 API
+
+```python
+def validate_extracted(folder: Path) -> list[str]
+def publish(work_folder: Path, paths: Paths, name: str, stamp: str) -> None
+def accept(zip_path: Path, paths: Paths) -> None
+def reject(zip_path: Path, paths: Paths, errors: list[str]) -> None
+def write_status(paths: Paths, name: str, state: str, error: str, updated: str) -> None
+```
+Private helper `_load_json(path: Path) -> object | None`:
+`json.loads(path.read_bytes().decode("utf-8"))`; returns None on
+`OSError`, `UnicodeDecodeError` or `json.JSONDecodeError`.
+
+### 6.3 validate_extracted(folder) -> list[str]
+
+Stops at the first failing step and returns its errors:
+1. `folder / "meta.json"` is not a file -> `["meta.json: missing"]`
+2. `_load_json` returns None -> `["meta.json: not valid JSON"]`
+3. `validate_meta(doc)` not empty -> return it
+4. `expected` = file names from `meta["parts"]` in order; `on_disk` = sorted names of
+   everything in the folder except `meta.json` (files and folders).
+   First name of `expected` not in `on_disk` -> `["parts: missing file '<name>'"]`;
+   then first name of `on_disk` not in `expected` -> `["parts: unexpected file '<name>'"]`.
+5. For each part in meta order: `_load_json` None -> `["<file>: not valid JSON"]`;
+   else `validate_part(doc, file, int(meta["seq_f_s"]), int(part["frames"]))`, not empty ->
+   return it. Only one part is loaded at a time.
+6. `[]`
+
+### 6.4 publish(work_folder, paths, name, stamp)
+
+Makes `work_folder` the show `paths.shows / name`, replacing an old one completely:
+```
+target = paths.shows / name
+old = None
+if target.exists():
+    old = paths.work / f"_old_{name}_{stamp}"
+    os.rename(target, old)
+try:
+    os.rename(work_folder, target)
+except OSError:
+    if old is not None: os.rename(old, target)     # put the old show back
+    raise                                          # the runner retries later
+if old is not None:
+    shutil.rmtree(old, ignore_errors=True)         # leftovers are cleaned at next start
+```
+`stamp` is a text like `20261130T143210` given by the caller (no time calls here).
+
+### 6.5 accept, reject, write_status
+
+- `accept`: `os.replace(zip_path, paths.processed / zip_path.name)` (replaces an old file).
+- `reject`: `os.replace(zip_path, paths.rejected / zip_path.name)`, then write
+  `paths.rejected / f"{zip_path.name}.error.txt"` = `"\n".join(errors) + "\n"`, UTF-8.
+- `write_status`: `data = {"name": name, "state": state, "error": error, "updated": updated}`;
+  write `json.dumps(data, ensure_ascii=False)` (UTF-8) to `status/<name>.json.tmp`, then
+  `os.replace` it to `status/<name>.json`. UE never sees a half-written status file.
 
 ## 7. unpacker/runner.py and run_unpacker.py (U03, outline)
 
@@ -163,6 +216,9 @@ Entry names are safe here because `validate_zip_listing` allows only `meta.json`
 - Loop every `--poll` seconds (default 1.0): candidates -> stability -> process one archive
   end to end -> next. Any unexpected exception while processing one archive -> reject it with
   `internal error: <text>`; the loop never dies on one bad file.
+- `publish` raising OSError (e.g. UE has a file of the old show open) is not a rejection:
+  delete the work folder, keep the zip in incoming/ and retry on the next polls;
+  after 5 failed attempts reject with `publish failed: <text>`.
 - Log: one line per state change to stdout and `<root>/unpacker.log`.
 - CLI: `--root` (required), `--poll`, `--once` (process what is there, then exit),
   `--max-zip-mb`, `--max-files`, `--max-total-mb`.
