@@ -565,7 +565,8 @@ calls `core` functions and the Worker's public methods.
 
 Tests of `ui/` create a real window: `root = tk.Tk(); root.withdraw()` in `setUp`,
 and in `tearDown`: `root.destroy(); del <every attribute holding the root or widgets>;
-gc.collect()`. The `gc.collect()` is required: otherwise Python may free Tk variables later
+gc.collect()`. App tests also cancel the poll timer first, inside the same try as destroy:
+`root.after_cancel(app._poll_id)` (otherwise Tcl prints "invalid command name ..._poll"). The `gc.collect()` is required: otherwise Python may free Tk variables later
 inside the worker thread, and Tcl aborts the whole process
 ("Tcl_AsyncDelete: async handler deleted by the wrong thread").
 
@@ -693,9 +694,17 @@ class RecorderApp:
     def toggle_record(self) -> None
     def close(self) -> None
 ```
-Layout: `root.title(TITLE)`; form in grid (row 0, column 0); a right frame in (row 0,
-column 1) holding a button row ("Start server", "Start record") and the StatusView below it;
-column 1 and row 0 stretch. `root.protocol("WM_DELETE_WINDOW", self.close)`.
+Layout (exactly this; the user checks it by eye):
+```
+root (grid)
+  row 0, column 0: FormPanel                      sticky "nsw"
+  row 0, column 1: right = ttk.Frame              sticky "nsew"
+      buttons = ttk.Frame(right), pack(fill="x")  "Start server" and "Start record" side by side
+      StatusView(right), pack(fill="both", expand=True)
+  root.columnconfigure(1, weight=1); root.rowconfigure(0, weight=1)
+```
+Do NOT put the StatusView under the form: the form is tall, the log would be cut off.
+`root.title(TITLE)`. `root.protocol("WM_DELETE_WINDOW", self.close)`.
 The form is created with `on_change=self._update_buttons`.
 At the end of `__init__`: `_update_buttons()` and `_poll_id = root.after(POLL_MS, _poll)`.
 

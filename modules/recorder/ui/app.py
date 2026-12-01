@@ -35,18 +35,20 @@ class RecorderApp:
         self.root: tk.Tk = root
         self.settings_path: Path = settings_path
         self.worker: Worker | None = None
-        self.status_view = StatusView(root)
         self.form = FormPanel(root, load_settings(settings_path), on_change=self._update_buttons)
         self.form.grid(row=0, column=0, sticky="nsw", padx=4, pady=4)
-        buttons = ttk.Frame(root)
-        buttons.grid(row=0, column=1, sticky="n", padx=4, pady=4)
+        right = ttk.Frame(root)  # right column: button row on top, status view below
+        right.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
+        buttons = ttk.Frame(right)
+        buttons.pack(fill="x")
         self.server_button = ttk.Button(buttons, text="Start server", command=self.toggle_server)
-        self.server_button.pack(anchor="w")
+        self.server_button.pack(side="left", padx=(0, 6))
         self.record_button = ttk.Button(buttons, text="Start record", command=self.toggle_record)
-        self.record_button.pack(anchor="w")
-        self.status_view.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=4, pady=(0, 4))
+        self.record_button.pack(side="left")
+        self.status_view = StatusView(right)
+        self.status_view.pack(fill="both", expand=True, pady=(4, 0))
         root.columnconfigure(1, weight=1)
-        root.rowconfigure(1, weight=1)
+        root.rowconfigure(0, weight=1)
         root.title(TITLE)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._update_buttons()

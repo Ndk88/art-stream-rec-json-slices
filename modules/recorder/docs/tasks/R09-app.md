@@ -49,6 +49,7 @@ class AppTests(unittest.TestCase):
         if self.app.worker is not None:
             self.app.worker.stop()
         try:
+            self.root.after_cancel(self.app._poll_id)
             self.root.destroy()
         except tk.TclError:
             pass
@@ -82,7 +83,8 @@ class AppTests(unittest.TestCase):
    button text is "Stop record"; server button state "disabled".
    `with Sender(self.app.worker.address, 5.0):` pump until a log line starts with "saved: ".
    Then: `self.out / "App_Test_Run_v1.zip"` is a file; pump (3 s) until record button text is
-   "Start record"; server button state "normal"; the table has 2 rows. `stop_server()` ->
+   "Start record" AND server button state is "normal" (both in one predicate: during "saving"
+   the text is already "Start record"); the table has 2 rows. `stop_server()` ->
    `worker` None, `form.locked` False, last log line "stopped".
 5. `form.vars["chips"].set("300")`, `close()` -> settings.json has chips "300".
 6. `start_server()` True, keep `worker = app.worker`, `close()` -> `app.worker` is None and
