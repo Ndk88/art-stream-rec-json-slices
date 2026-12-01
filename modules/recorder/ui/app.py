@@ -6,6 +6,7 @@ settings save on server start and on close. No printing.
 """
 
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import ttk
@@ -27,24 +28,23 @@ POLL_MS: int = 100
 TITLE: str = f"Art-Stream Recorder {RECORDER_VERSION}"
 BUSY_STATES: tuple[str, ...] = (STATE_ARMED, STATE_RECORDING, STATE_SAVING)
 RECORDING_STATES: tuple[str, ...] = (STATE_ARMED, STATE_RECORDING)
-SERVER_START_TEXT: str = "\u25B6  Start server"
-SERVER_STOP_TEXT: str = "\u25A0  Stop server"
-RECORD_START_TEXT: str = "\u25CF  Start record"
-RECORD_STOP_TEXT: str = "\u25A0  Stop record"
-BUTTON_STYLE: str = "Big.TButton"
-INDICATOR_SIZE: int = 22
-STATE_COLORS: dict[str, str] = {
-    "stopped": "#9e9e9e",
-    "listening": "#2e7d32",
-    "armed": "#f9a825",
-    "recording": "#c62828",
-    "saving": "#1565c0",
+SERVER_START_TEXT: str = "Start server"
+SERVER_STOP_TEXT: str = "Stop server"
+RECORD_START_TEXT: str = "Start record"
+RECORD_STOP_TEXT: str = "Stop record"
+READY, STOP, LOCKED = "ready", "stop", "locked"
+BUTTON_COLORS: dict[str, tuple[str, str]] = {  # kind -> (background, background under the mouse)
+    READY: ("#2e7d32", "#388e3c"),    # green: can be started
+    STOP: ("#c62828", "#d32f2f"),     # red: running, press to stop
+    LOCKED: ("#9e9e9e", "#9e9e9e"),   # grey: not available now
 }
+BUTTON_WIDTH: int = 14
+WINDOW_SIZE: tuple[int, int] = (1600, 950)
 
 
-def indicator_color(state: str) -> str:
-    """Return the indicator dot color for a worker state (unknown -> stopped)."""
-    return STATE_COLORS.get(state, STATE_COLORS["stopped"])
+def initial_geometry(screen_width: int, screen_height: int) -> str:
+    """Window size: WINDOW_SIZE capped by the screen (minus desktop margins)."""
+    return f"{min(WINDOW_SIZE[0], screen_width - 80)}x{min(WINDOW_SIZE[1], screen_height - 120)}"
 
 
 class RecorderApp:
@@ -63,35 +63,17 @@ class RecorderApp:
         buttons.pack(fill="x")
         self.button_font = tkfont.nametofont("TkDefaultFont").copy()  # keep referenced!
         self.button_font.configure(size=int(self.button_font.actual("size")) + 3, weight="bold")
-        ttk.Style(root).configure(BUTTON_STYLE, font=self.button_font, padding=(14, 6))
-        self.server_button = ttk.Button(
-            buttons, text=SERVER_START_TEXT, style=BUTTON_STYLE, command=self.toggle_server
-        )
-        self.server_button.pack(side="left", padx=(0, 6))
-        self.record_button = ttk.Button(
-            buttons, text=RECORD_START_TEXT, style=BUTTON_STYLE, command=self.toggle_record
-        )
-        self.record_button.pack(side="left", padx=(0, 12))
-        self.indicator = tk.Canvas(
-            buttons,
-            width=INDICATOR_SIZE,
-            height=INDICATOR_SIZE,
-            highlightthickness=0,
-            background=root.cget("background"),
-        )
-        self._dot = self.indicator.create_oval(
-            2, 2, INDICATOR_SIZE - 2, INDICATOR_SIZE - 2, outline="",
-            fill=indicator_color("stopped"),
-        )
-        self.indicator.pack(side="left")
-        self.state_var = tk.StringVar(root, value="stopped")
-        state_label = ttk.Label(buttons, textvariable=self.state_var, font=self.button_font)
-        state_label.pack(side="left", padx=(6, 0))
+        self.server_button = self._make_button(buttons, SERVER_START_TEXT, self.toggle_server)
+        self.server_button.pack(side="left", padx=(0, 8))
+        self.record_button = self._make_button(buttons, RECORD_START_TEXT, self.toggle_record)
+        self.record_button.pack(side="left")
+        self._last_state = "stopped"
         self.status_view = StatusView(right)
         self.status_view.pack(fill="both", expand=True, pady=(4, 0))
         root.columnconfigure(1, weight=1)
         root.rowconfigure(0, weight=1)
         root.title(TITLE)
+        root.geometry(initial_geometry(root.winfo_screenwidth(), root.winfo_screenheight()))
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._update_buttons()
         self._poll_id = root.after(POLL_MS, self._poll)
@@ -189,27 +171,57 @@ class RecorderApp:
         self._update_buttons(status.state)
 
     def _update_buttons(self, state: str | None = None) -> None:
-        """Set both button texts/states and the state indicator dot."""
+        """Paint both buttons for the current worker state and log state changes."""
         if self.worker is None:
-            self.server_button.configure(
-                text=SERVER_START_TEXT,
-                state="normal" if not validate_form(self.form.get_values()) else "disabled",
-            )
-            self.record_button.configure(text=RECORD_START_TEXT, state="disabled")
-            self._show_state("stopped")
+            kind = READY if not validate_form(self.form.get_values()) else LOCKED
+            self._paint(self.server_button, SERVER_START_TEXT, kind)
+            self._paint(self.record_button, RECORD_START_TEXT, LOCKED)
+            self._log_state("stopped")
             return
         state = state if state is not None else self.worker.status().state
-        self.server_button.configure(
-            text=SERVER_STOP_TEXT, state="disabled" if state in BUSY_STATES else "normal"
+        self._paint(
+            self.server_button,
+            SERVER_STOP_TEXT,
+            LOCKED if state in BUSY_STATES else STOP,
         )
-        recording = state in RECORDING_STATES
-        self.record_button.configure(
-            text=RECORD_STOP_TEXT if recording else RECORD_START_TEXT,
-            state="disabled" if state == STATE_SAVING else "normal",
-        )
-        self._show_state(state)
+        if state in RECORDING_STATES:
+            self._paint(self.record_button, RECORD_STOP_TEXT, STOP)
+        else:
+            self._paint(
+                self.record_button,
+                RECORD_START_TEXT,
+                LOCKED if state == STATE_SAVING else READY,
+            )
+        self._log_state(state)
 
-    def _show_state(self, state: str) -> None:
-        """Set the indicator dot color and the state word next to it."""
-        self.indicator.itemconfigure(self._dot, fill=indicator_color(state))
-        self.state_var.set(state)
+    def _log_state(self, state: str) -> None:
+        """Log a state change once per change (the initial 'stopped' is not logged)."""
+        if state != self._last_state:
+            self._last_state = state
+            self.status_view.log(f"state: {state}")
+
+    def _make_button(self, parent: tk.Misc, text: str, command: Callable[[], None]) -> tk.Button:
+        """Create a classic tk.Button (ttk buttons cannot be colored on Windows)."""
+        return tk.Button(
+            parent,
+            text=text,
+            command=command,
+            font=self.button_font,
+            width=BUTTON_WIDTH,
+            foreground="white",
+            disabledforeground="#eeeeee",
+            relief="flat",
+            padx=10,
+            pady=6,
+        )
+
+    def _paint(self, button: tk.Button, text: str, kind: str) -> None:
+        """Set the button text and its ready/stop/locked colors."""
+        background, active = BUTTON_COLORS[kind]
+        button.configure(
+            text=text,
+            background=background,
+            activebackground=active,
+            activeforeground="white",
+            state="disabled" if kind == LOCKED else "normal",
+        )

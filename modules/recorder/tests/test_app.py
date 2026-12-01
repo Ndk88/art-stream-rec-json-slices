@@ -14,15 +14,17 @@ from recorder.core.fields import DEFAULTS
 from recorder.core.settings import SETTINGS_FILE
 from recorder.tests.test_worker import Sender
 from recorder.ui.app import (
-    BUTTON_STYLE,
+    BUTTON_COLORS,
+    LOCKED,
+    READY,
     RECORD_START_TEXT,
     RECORD_STOP_TEXT,
     SERVER_START_TEXT,
     SERVER_STOP_TEXT,
-    STATE_COLORS,
+    STOP,
     TITLE,
     RecorderApp,
-    indicator_color,
+    initial_geometry,
 )
 
 
@@ -77,26 +79,32 @@ class AppTests(unittest.TestCase):
         """All lines of the app log."""
         return self.app.status_view.messages()
 
-    def dot_color(self) -> str:
-        return str(self.app.indicator.itemcget(self.app._dot, "fill"))
+    def color(self, button: tk.Button) -> str:
+        return str(button.cget("background"))
 
     def test_initial(self) -> None:
         self.assertEqual(self.root.title(), TITLE)
         self.assertEqual(self.app.form.entries["port"].get(), str(self.port))
         self.assertEqual(self.app.server_button.cget("text"), SERVER_START_TEXT)
-        self.assertEqual(str(self.app.server_button.cget("style")), BUTTON_STYLE)
+        self.assertIsInstance(self.app.server_button, tk.Button)
+        self.assertEqual(str(self.app.server_button.cget("image")), "")
+        self.assertEqual(self.color(self.app.server_button), BUTTON_COLORS[READY][0])
+        self.assertEqual(self.color(self.app.record_button), BUTTON_COLORS[LOCKED][0])
         self.assertEqual(self.app.button_font.actual("weight"), "bold")
-        self.assertEqual(self.app.state_var.get(), "stopped")
-        self.assertEqual(self.dot_color(), STATE_COLORS["stopped"])
+        self.assertFalse(hasattr(self.app, "indicator"))
+        self.assertEqual(self.log(), [])
         self.assertEqual(str(self.app.server_button.cget("state")), "normal")
         self.assertEqual(str(self.app.record_button.cget("state")), "disabled")
 
     def test_invalid_form(self) -> None:
         self.app.form.vars["sequence_name"].set("")
         self.assertEqual(str(self.app.server_button.cget("state")), "disabled")
+        self.assertEqual(self.color(self.app.server_button), BUTTON_COLORS[LOCKED][0])
         self.assertFalse(self.app.start_server())
         self.assertEqual(self.log(), ["fix the highlighted fields first"])
         self.assertIsNone(self.app.worker)
+        self.app.form.vars["sequence_name"].set("Run")
+        self.assertEqual(self.color(self.app.server_button), BUTTON_COLORS[READY][0])
 
     def test_port_busy(self) -> None:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy:
@@ -111,7 +119,10 @@ class AppTests(unittest.TestCase):
         self.assertTrue(self.app.start_server())
         self.assertTrue(self.app.form.locked)
         self.assertEqual(self.app.server_button.cget("text"), SERVER_STOP_TEXT)
+        self.assertEqual(self.color(self.app.server_button), BUTTON_COLORS[STOP][0])
         self.assertTrue(self.pump(lambda: any(l.startswith("listening on") for l in self.log())))
+        self.assertIn("state: listening", self.log())
+        self.assertEqual(self.color(self.app.record_button), BUTTON_COLORS[READY][0])
         self.app.toggle_record()
         self.assertTrue(
             self.pump(
@@ -119,6 +130,8 @@ class AppTests(unittest.TestCase):
             )
         )
         self.assertEqual(str(self.app.server_button.cget("state")), "disabled")
+        self.assertEqual(self.color(self.app.server_button), BUTTON_COLORS[LOCKED][0])
+        self.assertEqual(self.color(self.app.record_button), BUTTON_COLORS[STOP][0])
         with Sender(self.app.worker.address, 5.0):
             self.assertTrue(self.pump(lambda: any(l.startswith("saved: ") for l in self.log())))
         self.assertTrue((self.out / "App_Test_Run_v1.zip").is_file())
@@ -134,21 +147,21 @@ class AppTests(unittest.TestCase):
         self.app.stop_server()
         self.assertIsNone(self.app.worker)
         self.assertFalse(self.app.form.locked)
-        self.assertEqual(self.log()[-1], "stopped")
+        self.assertEqual(self.log()[-2:], ["stopped", "state: stopped"])
+        states = [l for l in self.log() if l.startswith("state: ")]
+        self.assertEqual(states[0], "state: listening")
+        self.assertIn("state: recording", states)
+        for first, second in zip(states, states[1:]):
+            self.assertNotEqual(first, second)
 
-    def test_indicator_color(self) -> None:
-        for state in ("stopped", "listening", "armed", "recording", "saving"):
-            self.assertEqual(indicator_color(state), STATE_COLORS[state])
-        self.assertEqual(indicator_color("weird"), STATE_COLORS["stopped"])
-        self.assertEqual(len(set(STATE_COLORS.values())), len(STATE_COLORS))
+    def test_initial_geometry(self) -> None:
+        self.assertEqual(initial_geometry(1920, 1080), "1600x950")
+        self.assertEqual(initial_geometry(1366, 768), "1286x648")
+        self.assertEqual(initial_geometry(2560, 1440), "1600x950")
 
-    def test_indicator_follows_server(self) -> None:
-        self.assertTrue(self.app.start_server())
-        self.assertTrue(self.pump(lambda: self.app.state_var.get() == "listening", timeout=3.0))
-        self.assertEqual(self.dot_color(), STATE_COLORS["listening"])
-        self.app.stop_server()
-        self.assertEqual(self.app.state_var.get(), "stopped")
-        self.assertEqual(self.dot_color(), STATE_COLORS["stopped"])
+    def test_button_colors(self) -> None:
+        self.assertEqual(set(BUTTON_COLORS), {READY, STOP, LOCKED})
+        self.assertEqual(len({BUTTON_COLORS[kind][0] for kind in (READY, STOP, LOCKED)}), 3)
 
     def test_close_saves_settings(self) -> None:
         self.app.form.vars["chips"].set("300")

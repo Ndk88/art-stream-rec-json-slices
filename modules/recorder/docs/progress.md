@@ -19,7 +19,7 @@
 | R15  | core: tips.py, slices wording, P/Sec     | done   |
 | R16  | form: tip column, output file name       | done   |
 | R17  | status view: U labels, P/Sec, log times  | done   |
-| R18  | app: colored buttons, state log, size    | todo   |
+| R18  | app: colored buttons, state log, size    | done   |
 
 ## Notes
 
@@ -46,3 +46,4 @@
 2026-12-01: R15 done — new core/tips.py (output_file_name, FIELD_TIPS, field_tip), "slices" wording in fields.py, per-universe packets-per-second (PPS_WINDOW, arrivals) in assembler.py, 6 new unittest tests, full recorder suite of 106 tests all pass in ~5.7 s.
 2026-12-01: R16 done — form.py per ARCHITECTURE 12.2: shared tip column (Tip.TLabel/TipError.TLabel styles, tip_labels, field_tip/capitalize), output file name row and hidden folder_error label, hint_var/error_labels removed, 4 new/updated unittest tests, full recorder suite of 109 tests all pass in ~5.9 s.
 2026-12-01: R17 done — status_view.py per ARCHITECTURE 12.3: 6-column table (universe/packets/pps/lost/age/length) with "N.S.U (U{p})" labels and a "P/Sec" column (f"{pps:.0f}"), self.line_label with a <Configure> wraplength bind, log_text with TkDefaultFont/wrap="none"/LOG_COLORS tags, log_stamp ("[HH:MM:SS:mmm]") + log_kind (error/success/normal) + StatusView.messages() (log without stamps), 4 new/updated unittest tests (test_pps_default, test_stamp, test_kind, test_log_colors), full recorder suite of 113 tests all pass in ~5.6 s.
+2026-12-01: R18 done — app.py per ARCHITECTURE 12.4: classic tk.Button with BUTTON_COLORS ready/stop/locked (green/red/grey) via _make_button/_paint, indicator dot + state word + BUTTON_STYLE removed, "state: ..." logged once per change (_log_state, initial "stopped" not logged), initial_geometry (1600x950 capped by screen) set via root.geometry, 2 new unittest tests (test_initial_geometry, test_button_colors), 2 indicator tests deleted, full recorder suite of 113 tests all pass in ~5.7 s, 3 runs in a row.
