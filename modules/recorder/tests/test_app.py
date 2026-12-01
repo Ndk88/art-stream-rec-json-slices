@@ -13,7 +13,17 @@ from pathlib import Path
 from recorder.core.fields import DEFAULTS
 from recorder.core.settings import SETTINGS_FILE
 from recorder.tests.test_worker import Sender
-from recorder.ui.app import TITLE, RecorderApp
+from recorder.ui.app import (
+    BUTTON_STYLE,
+    RECORD_START_TEXT,
+    RECORD_STOP_TEXT,
+    SERVER_START_TEXT,
+    SERVER_STOP_TEXT,
+    STATE_COLORS,
+    TITLE,
+    RecorderApp,
+    indicator_color,
+)
 
 
 def free_port() -> int:
@@ -67,10 +77,17 @@ class AppTests(unittest.TestCase):
         """All lines of the app log."""
         return self.app.status_view.log_lines()
 
+    def dot_color(self) -> str:
+        return str(self.app.indicator.itemcget(self.app._dot, "fill"))
+
     def test_initial(self) -> None:
         self.assertEqual(self.root.title(), TITLE)
         self.assertEqual(self.app.form.entries["port"].get(), str(self.port))
-        self.assertEqual(self.app.server_button.cget("text"), "Start server")
+        self.assertEqual(self.app.server_button.cget("text"), SERVER_START_TEXT)
+        self.assertEqual(str(self.app.server_button.cget("style")), BUTTON_STYLE)
+        self.assertEqual(self.app.button_font.actual("weight"), "bold")
+        self.assertEqual(self.app.state_var.get(), "stopped")
+        self.assertEqual(self.dot_color(), STATE_COLORS["stopped"])
         self.assertEqual(str(self.app.server_button.cget("state")), "normal")
         self.assertEqual(str(self.app.record_button.cget("state")), "disabled")
 
@@ -93,11 +110,13 @@ class AppTests(unittest.TestCase):
     def test_record_flow(self) -> None:
         self.assertTrue(self.app.start_server())
         self.assertTrue(self.app.form.locked)
-        self.assertEqual(self.app.server_button.cget("text"), "Stop server")
+        self.assertEqual(self.app.server_button.cget("text"), SERVER_STOP_TEXT)
         self.assertTrue(self.pump(lambda: any(l.startswith("listening on") for l in self.log())))
         self.app.toggle_record()
         self.assertTrue(
-            self.pump(lambda: self.app.record_button.cget("text") == "Stop record", timeout=3.0)
+            self.pump(
+                lambda: self.app.record_button.cget("text") == RECORD_STOP_TEXT, timeout=3.0
+            )
         )
         self.assertEqual(str(self.app.server_button.cget("state")), "disabled")
         with Sender(self.app.worker.address, 5.0):
@@ -105,7 +124,7 @@ class AppTests(unittest.TestCase):
         self.assertTrue((self.out / "App_Test_Run_v1.zip").is_file())
         self.assertTrue(
             self.pump(
-                lambda: self.app.record_button.cget("text") == "Start record"
+                lambda: self.app.record_button.cget("text") == RECORD_START_TEXT
                 and str(self.app.server_button.cget("state")) == "normal",
                 timeout=3.0,
             )
@@ -116,6 +135,20 @@ class AppTests(unittest.TestCase):
         self.assertIsNone(self.app.worker)
         self.assertFalse(self.app.form.locked)
         self.assertEqual(self.log()[-1], "stopped")
+
+    def test_indicator_color(self) -> None:
+        for state in ("stopped", "listening", "armed", "recording", "saving"):
+            self.assertEqual(indicator_color(state), STATE_COLORS[state])
+        self.assertEqual(indicator_color("weird"), STATE_COLORS["stopped"])
+        self.assertEqual(len(set(STATE_COLORS.values())), len(STATE_COLORS))
+
+    def test_indicator_follows_server(self) -> None:
+        self.assertTrue(self.app.start_server())
+        self.assertTrue(self.pump(lambda: self.app.state_var.get() == "listening", timeout=3.0))
+        self.assertEqual(self.dot_color(), STATE_COLORS["listening"])
+        self.app.stop_server()
+        self.assertEqual(self.app.state_var.get(), "stopped")
+        self.assertEqual(self.dot_color(), STATE_COLORS["stopped"])
 
     def test_close_saves_settings(self) -> None:
         self.app.form.vars["chips"].set("300")
