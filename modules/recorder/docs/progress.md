@@ -9,7 +9,7 @@
 | R05  | core/settings.py + tests                | done   |
 | R06  | core/worker.py + tests                  | done   |
 | R07  | ui/form.py + tests                      | done   |
-| R08  | ui/status_view.py + tests               | todo   |
+| R08  | ui/status_view.py + tests               | done   |
 | R09  | ui/app.py + run_recorder.py + tests     | todo   |
 
 ## Notes
@@ -22,3 +22,4 @@
 2026-12-01: R05 done — settings.py (load_settings never raises, atomic save with ensure_ascii=False) per ARCHITECTURE section 8, 6 new unittest tests, full recorder suite of 53 tests all pass.
 2026-12-01: R06 done — worker.py (threaded UDP loop, command queue, 10 Hz status, start/stop/shutdown, temp cleanup) per ARCHITECTURE section 9, 8 new unittest tests with real UDP on 127.0.0.1:port 0, full recorder suite of 61 tests all pass in ~2.2 s.
 2026-12-01: R07 done — ui/form.py FormPanel (ARCHITECTURE section 10.1: sections, typing filters, errors, summary, lock) + ui/__init__.py, 7 new unittest tests with hidden Tk windows, full recorder suite of 68 tests all pass in ~2.5 s.
+2026-12-01: R08 done — ui/status_view.py (pure universe_row/status_line/progress_percent + StatusView widget: tree table, status line, progressbar, capped log) per ARCHITECTURE section 10.2, 9 new unittest tests, full recorder suite of 77 tests all pass in ~2.9 s.
