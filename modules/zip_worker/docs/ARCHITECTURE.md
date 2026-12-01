@@ -100,7 +100,7 @@ def list_candidates(incoming: Path) -> list[Path]
     # "x.zip.part", "x.ZIP", "x.txt" are not candidates.
 
 def show_name(zip_path: Path) -> str
-    # sanitize_name(file name without the final ".zip")
+    # sanitize_name(file name without the final ".zip", MAX_SHOW_NAME_LENGTH)  (100, not 40)
 
 class StabilityTracker:
     def is_stable(self, path: Path) -> bool

@@ -21,6 +21,7 @@ PART_NAME_RE: re.Pattern[str] = re.compile(r"^seq_\d{4}\.json$")
 ZIP_SUFFIX: str = ".zip"
 PARTIAL_SUFFIX: str = ".part"
 MAX_NAME_LENGTH: int = 40
+MAX_SHOW_NAME_LENGTH: int = 100  # whole base name: 40 + "_" + 40 + "_v9999" = 87 fits
 
 META_KEYS: tuple[str, ...] = (
     "fl_f", "fr_v", "rec_at", "rec_v", "inst_n", "chips_t", "chips_c",
@@ -274,12 +275,12 @@ def dumps_compact(obj: object) -> bytes:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def sanitize_name(text: str) -> str:
-    """Sanitize a name for the zip base name (spec section 2, 6 steps)."""
+def sanitize_name(text: str, max_length: int = MAX_NAME_LENGTH) -> str:
+    """Sanitize a name for the zip base name (spec section 2, 6 steps; cut to max_length)."""
     name = re.sub(r"[^A-Za-z0-9_-]", "_", text)
     name = re.sub(r"_+", "_", name)
     name = name.strip("_-")
-    name = name[:MAX_NAME_LENGTH]
+    name = name[:max_length]
     name = name.strip("_-")
     return name or "show"
 

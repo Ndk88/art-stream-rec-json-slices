@@ -20,6 +20,7 @@ from common.format import (
     plan_parts,
     sanitize_name,
     zip_base_name,
+    MAX_SHOW_NAME_LENGTH,
 )
 
 
@@ -201,6 +202,13 @@ class TestFormat(unittest.TestCase):
             "Crystal_Links_Model_1_Random_Colored_Loop_v2",
         )
         self.assertEqual(zip_base_name("", "Тест", 1), "show_show_v1")
+
+    def test_sanitize_max_length(self) -> None:
+        self.assertEqual(sanitize_name("x" * 120, 100), "x" * 100)
+        self.assertEqual(sanitize_name("x" * 120), "x" * 40)
+        longest = zip_base_name("a" * 50, "b" * 50, 9999)
+        self.assertEqual(len(longest), 87)
+        self.assertEqual(sanitize_name(longest, MAX_SHOW_NAME_LENGTH), longest)
 
 
 if __name__ == "__main__":

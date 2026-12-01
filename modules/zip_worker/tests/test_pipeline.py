@@ -66,6 +66,9 @@ class PipelineTestCase(unittest.TestCase):
         )
         self.assertEqual(show_name(Path("Моё шоу (2).zip")), "2")
         self.assertEqual(show_name(Path(".zip")), "show")
+        long_name = "Installation_Name_Test_Step_7_Sequence_Name_Test_Step_7_v1"
+        self.assertEqual(show_name(Path(long_name + ".zip")), long_name)
+        self.assertEqual(show_name(Path("x" * 120 + ".zip")), "x" * 100)
 
     def test_stability_tracker(self) -> None:
         path = self.tmp / "a.zip"

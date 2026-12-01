@@ -33,7 +33,8 @@ Key decisions:
 | Compression | `ZIP_DEFLATED`, level 9 |
 | Entries | exactly one `meta.json` + one or more `seq_NNNN.json`, no folders |
 | Part names | `seq_0001.json`, `seq_0002.json`, ... (4 digits, 1-based, no gaps) |
-| Base name | `<sanitized inst_n>_<sanitized seq_n>_v<seq_v>` |
+| Base name | `<sanitized inst_n>_<sanitized seq_n>_v<seq_v>` (each part cut to 40, whole name at most 87) |
+| Show folder | the unpacker names the folder after the zip file name without `.zip`, sanitized with a 100-character limit (so a recorder name is never cut) |
 | Sanitizing | 1) every char not in `A-Z a-z 0-9 _ -` becomes `_`; 2) runs of `_` collapse to one; 3) strip `_` and `-` from both ends; 4) cut to 40 chars; 5) strip `_` and `-` from both ends again; 6) empty result -> `show` |
 | Atomic write | write `<base_name>.zip.part`, then rename to `<base_name>.zip` when complete |
 

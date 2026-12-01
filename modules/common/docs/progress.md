@@ -15,3 +15,4 @@
 2026-11-30 C02: validate.py + test_validate.py; 48 tests pass. validate.py 252 lines (slightly over soft limit, kept readable).
 2026-11-30 Review fix (reviewer): validate_meta reports missing 'parts' key; +1 test (49 pass).
 2026-11-30 Review fix (reviewer): zip_base_name -> <inst_n>_<seq_n>_v<seq_v> (spec 2 updated); test updated.
+2026-12-01 Review fix (reviewer): sanitize_name(max_length), MAX_SHOW_NAME_LENGTH = 100; +1 test.

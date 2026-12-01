@@ -48,6 +48,7 @@ PART_NAME_RE: re.Pattern[str] = re.compile(r"^seq_\d{4}\.json$")
 ZIP_SUFFIX: str = ".zip"
 PARTIAL_SUFFIX: str = ".part"
 MAX_NAME_LENGTH: int = 40
+MAX_SHOW_NAME_LENGTH: int = 100
 META_KEYS: tuple[str, ...]    # the 20 meta keys in spec 3.1 order, last one is "parts"
 DEBUG_KEYS: tuple[str, ...]   # the 10 debug keys in spec 3.3 order
 ```
@@ -127,7 +128,7 @@ def decode_part(part: Mapping[str, object]) -> list[bytes]
 def dumps_compact(obj: object) -> bytes
     # json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
-def sanitize_name(text: str) -> str
+def sanitize_name(text: str, max_length: int = MAX_NAME_LENGTH) -> str
     # Exactly the 6 steps of spec section 2 ("Sanitizing" row).
 
 def zip_base_name(installation_name: str, sequence_name: str, sequence_version: int) -> str

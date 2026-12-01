@@ -9,7 +9,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from common.format import META_FILE, ZIP_SUFFIX, sanitize_name
+from common.format import MAX_SHOW_NAME_LENGTH, META_FILE, ZIP_SUFFIX, sanitize_name
 from common.validate import validate_zip_listing
 
 # --- constants -------------------------------------------------------------
@@ -93,8 +93,8 @@ def list_candidates(incoming: Path) -> list[Path]:
 
 
 def show_name(zip_path: Path) -> str:
-    """Show name of a zip file: sanitized file name without the final '.zip'."""
-    return sanitize_name(zip_path.name[: -len(ZIP_SUFFIX)])
+    """Show name of a zip file: sanitized file name without '.zip', up to 100 characters."""
+    return sanitize_name(zip_path.name[: -len(ZIP_SUFFIX)], MAX_SHOW_NAME_LENGTH)
 
 
 # --- stability --------------------------------------------------------------
