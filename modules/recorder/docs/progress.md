@@ -1,23 +1,26 @@
 # Progress — recorder
 
-| Task | Title                                   | Status |
-|------|-----------------------------------------|--------|
-| R01  | core/assembler.py + tests               | done   |
-| R02  | core/session.py + tests                 | done   |
-| R03  | core/writer.py + tests                  | done   |
-| R04  | core/fields.py + tests                  | done   |
-| R05  | core/settings.py + tests                | done   |
-| R06  | core/worker.py + tests                  | done   |
-| R07  | ui/form.py + tests                      | done   |
-| R08  | ui/status_view.py + tests               | done   |
-| R09  | ui/app.py + run_recorder.py + tests     | done   |
+| Task | Title                                    | Status |
+| ---- | ---------------------------------------- | ------ |
+| R01  | core/assembler.py + tests                | done   |
+| R02  | core/session.py + tests                  | done   |
+| R03  | core/writer.py + tests                   | done   |
+| R04  | core/fields.py + tests                   | done   |
+| R05  | core/settings.py + tests                 | done   |
+| R06  | core/worker.py + tests                   | done   |
+| R07  | ui/form.py + tests                       | done   |
+| R08  | ui/status_view.py + tests                | done   |
+| R09  | ui/app.py + run_recorder.py + tests      | done   |
 | R10  | name length limit + file name in summary | done   |
-| R11  | ignored universes (assembler, worker)   | done   |
-| R12  | status panel layout                     | done   |
-| R13  | big buttons + state indicator           | done   |
+| R11  | ignored universes (assembler, worker)    | done   |
+| R12  | status panel layout                      | done   |
+| R13  | big buttons + state indicator            | done   |
+| R14  | output folder check + disk errors        | todo   |
 
 ## Notes
+
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
+
 2026-11-30: R01 done — FrameAssembler per ARCHITECTURE section 4, 11 unittest tests all pass.
 2026-11-30: R02 done — RecordingSession + FrameClock per task R02, 15 unittest tests all pass.
 2026-11-30: R03 done — PartWriter (streaming parts, meta.json, level-9 zip) per ARCHITECTURE section 6, 7 new unittest tests, full recorder suite of 33 tests all pass.
@@ -25,9 +28,9 @@
 2026-12-01: R04 done — fields.py (input filters, validate_form, parse_form, summary_line, RecordConfig) per ARCHITECTURE section 7, 14 new unittest tests, full recorder suite of 47 tests all pass.
 2026-12-01: R05 done — settings.py (load_settings never raises, atomic save with ensure_ascii=False) per ARCHITECTURE section 8, 6 new unittest tests, full recorder suite of 53 tests all pass.
 2026-12-01: R06 done — worker.py (threaded UDP loop, command queue, 10 Hz status, start/stop/shutdown, temp cleanup) per ARCHITECTURE section 9, 8 new unittest tests with real UDP on 127.0.0.1:port 0, full recorder suite of 61 tests all pass in ~2.2 s.
-2026-12-01: R07 done — ui/form.py FormPanel (ARCHITECTURE section 10.1: sections, typing filters, errors, summary, lock) + ui/__init__.py, 7 new unittest tests with hidden Tk windows, full recorder suite of 68 tests all pass in ~2.5 s.
+2026-12-01: R07 done — ui/form.py FormPanel (ARCHITECTURE section 10.1: sections, typing filters, errors, summary, lock) + ui/**init**.py, 7 new unittest tests with hidden Tk windows, full recorder suite of 68 tests all pass in ~2.5 s.
 2026-12-01: R08 done — ui/status_view.py (pure universe_row/status_line/progress_percent + StatusView widget: tree table, status line, progressbar, capped log) per ARCHITECTURE section 10.2, 9 new unittest tests, full recorder suite of 77 tests all pass in ~2.9 s.
-2026-12-01: R09 done — ui/app.py RecorderApp (form + button row + StatusView layout, 100 ms polling, close saves settings) and run_recorder.py per ARCHITECTURE section 10.3; record-flow test race fixed by requiring the server button to be normal before treating saving as finished; approved deviation: root.after_cancel(app._poll_id) in test tearDown (inside the try) to drop the benign Tcl "after" warning from the mandated destroy, 6 new unittest tests, full recorder suite of 83 tests all pass in ~4.5 s, 3 runs in a row.
+2026-12-01: R09 done — ui/app.py RecorderApp (form + button row + StatusView layout, 100 ms polling, close saves settings) and run_recorder.py per ARCHITECTURE section 10.3; record-flow test race fixed by requiring the server button to be normal before treating saving as finished; approved deviation: root.after_cancel(app.\_poll_id) in test tearDown (inside the try) to drop the benign Tcl "after" warning from the mandated destroy, 6 new unittest tests, full recorder suite of 83 tests all pass in ~4.5 s, 3 runs in a row.
 2026-12-01 Review fix (reviewer): app.py layout per ARCHITECTURE 10.3 (status view in the right column, buttons in a row); R09 task/ARCHITECTURE updated with the approved tearDown after_cancel and the record-flow predicate.
 2026-12-01 Review fix (reviewer): run_recorder.py handles Ctrl+C like closing the window; manual check step 5 sets chips 384.
 2026-12-01 Review change (user request): writer names parts seq_slice_NNNN.json from 0; tests updated.

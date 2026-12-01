@@ -768,7 +768,7 @@ def main() -> int:
 if __name__ == "__main__": sys.exit(main())
 ```
 
-## 11. Changes after the first manual test (R10, R11, R12, R13)
+## 11. Changes after the first manual test (R10 - R14)
 
 These sections CHANGE the earlier sections they name. Where they differ, section 11 wins.
 
@@ -901,3 +901,45 @@ fill=indicator_color("stopped"))`, then a `ttk.Label` with `textvariable=self.st
 _show_state(state): indicator.itemconfigure(_dot, fill=indicator_color(state)); state_var.set(state)
 ```
 Windows ttk buttons cannot be colored reliably, so the color lives in the separate circle.
+
+### 11.5 Output folder and disk errors (R14: worker.py, app.py)
+
+Why: a deleted output folder is fine (it is created again), but a disk error DURING recording
+(disk full, USB stick pulled, network share gone) raised OSError inside the worker thread:
+the thread died, the recording was lost and the window still showed a running server whose
+"Start record" did nothing. A wrong path (a file, a missing drive) was only noticed at
+"Start record".
+
+worker.py:
+```python
+WRITE_PROBE: str = ".write_test"
+
+def prepare_output_dir(path: Path) -> None:
+    """Create the folder if it is missing and prove it is writable. OSError if not."""
+    path.mkdir(parents=True, exist_ok=True)
+    probe = path / WRITE_PROBE
+    probe.write_bytes(b"")
+    probe.unlink()
+
+class Worker:
+    def is_alive(self) -> bool       # self._thread is not None and self._thread.is_alive()
+```
+`_record_step`, the ARMED/RECORDING branch becomes:
+```
+try:
+    for frame in _session.tick(_clock()): _writer.add_frame(frame)
+except OSError as exc:                       # disk full, folder or network share gone
+    _writer.abort(); _writer = None; _session.stop()
+    _say(f"error: recording lost: {exc}")
+    return
+```
+The thread keeps running: the state goes back to "listening" and a new recording can start.
+
+app.py:
+- `start_server`: after `parse_form` and `_save`, before creating the Worker:
+  `try: prepare_output_dir(config.output_dir) except OSError as exc:
+  status_view.log(f"error: output folder: {exc}"); return False`.
+- `_poll`: after `_poll_once()`, if `self.worker is not None and not self.worker.is_alive()`:
+  `self.worker = None; form.set_locked(False); status_view.log("server stopped unexpectedly");
+  _update_buttons()`. (`stop_server` sets `worker = None` itself, so a normal stop never
+  reaches this branch.)
