@@ -14,7 +14,7 @@ Python 3.13, Windows 11.
 ```
 modules/recorder/
   __init__.py              empty
-  run_recorder.py          R08  entry point (starts the window)
+  run_recorder.py          R09  entry point (starts the window)
   core/                    logic, no tkinter, fully unit-tested
     __init__.py            empty
     assembler.py           R01  ArtDmx packets -> complete source frames
@@ -27,10 +27,10 @@ modules/recorder/
     __init__.py            empty
     form.py                R07  input fields, calculated line, highlighting
     status_view.py         R08  universe table, counters, progress
-    app.py                 R08  main window, buttons, wiring
+    app.py                 R09  main window, buttons, wiring
   tests/
     __init__.py            empty
-    test_<file>.py         one per core file
+    test_<file>.py         one per source file (ui tests open a hidden real window)
   docs/  ARCHITECTURE.md  progress.md  tasks/
 ```
 
@@ -558,23 +558,200 @@ _publish_status(state=None): build WorkerStatus (state or _state(), counters fro
 Saving runs in the worker thread: receiving pauses for ~2.5 s per minute of a 12-universe
 show. This is fine because the recording is already finished.
 
-## 10. UI (R07, R08, outline)
+## 10. UI (R07, R08, R09)
 
-Left column, "Show": Installation name, Chips tag, Chips count, Sequence name,
-Sequence version (int), Duration in seconds (0 = manual stop), FPS (30 / 60 / custom 1..60),
-Part length in seconds (default 60), Developer notes.
-"Input mapping": Start universe (port-address, with "N.S.U" hint), Start channel,
-Chips per universe (0 = auto).
-Calculated line (read-only): `summary_line(values)`.
-"Post-processing": Skip first frames (checkbox + count); Loop blend (disabled,
-label "in development").
-Output folder + Browse.
+tkinter + ttk only. The UI never parses packets or writes files itself: it reads values,
+calls `core` functions and the Worker's public methods.
 
-Input filtering uses Tk `validatecommand` with `allow_text_input` / `allow_digits_input` /
-`allow_ip_input` (`%P` = proposed text), so wrong characters cannot be typed at all.
-Fields listed by `validate_form` are highlighted; Start Server is enabled only when the
-form is valid; the form is locked while the server runs (the worker uses one RecordConfig).
+Tests of `ui/` create a real window: `root = tk.Tk(); root.withdraw()` in `setUp`,
+and in `tearDown`: `root.destroy(); del <every attribute holding the root or widgets>;
+gc.collect()`. The `gc.collect()` is required: otherwise Python may free Tk variables later
+inside the worker thread, and Tcl aborts the whole process
+("Tcl_AsyncDelete: async handler deleted by the wrong thread").
 
-Right column: IP, UDP port, Start/Stop server, universe status table, Start/Stop record,
-checkbox "Wait for complete source frames" (default on),
-progress bar (when duration > 0), log lines.
+### 10.1 ui/form.py (R07)
+
+```python
+TEXT, DIGITS, IP, PATH = "text", "digits", "ip", "path"
+FPS_PRESETS: tuple[str, ...] = ("30", "60")
+FPS_CUSTOM: str = "custom"
+ERROR_COLOR: str = "#c62828"
+SECTIONS = (                       # (title, ((key, label, kind), ...)), in this order
+    ("Show", (("installation_name", "Installation name", TEXT), ("chips_tag", "Chips tag", TEXT),
+              ("chips", "Chips count", DIGITS), ("sequence_name", "Sequence name", TEXT),
+              ("sequence_version", "Sequence version", DIGITS),
+              ("duration_s", "Duration, s (0 = manual stop)", DIGITS),
+              ("part_seconds", "Part length, s", DIGITS), ("developer_notes", "Developer notes", TEXT))),
+    ("Input mapping", (("start_universe", "Start universe (port-address)", DIGITS),
+                       ("start_channel", "Start channel", DIGITS),
+                       ("chips_per_universe", "Chips per universe (0 = auto)", DIGITS))),
+    ("Network", (("ip", "Listen IP", IP), ("port", "UDP port", DIGITS))),
+)
+FILTERS = {TEXT: allow_text_input, DIGITS: allow_digits_input, IP: allow_ip_input}
+
+class FormPanel(ttk.Frame):
+    def __init__(self, master: tk.Misc, values: Mapping[str, str],
+                 on_change: Callable[[], None] | None = None) -> None
+    # public attributes:
+    vars: dict[str, tk.StringVar]      # every DEFAULTS key except "fps", plus "fps_custom"
+    entries: dict[str, ttk.Entry]      # every text/number/ip key, "fps_custom", "output_dir"
+    error_labels: dict[str, ttk.Label] # every entry key except "fps_custom", plus "fps"
+    summary_var: tk.StringVar          # summary_line(values)
+    hint_var: tk.StringVar             # universe_hint(start_universe)
+    fps_choice: tk.StringVar           # "30", "60" or "custom"
+    locked: bool
+    on_change: Callable[[], None] | None
+    def get_values(self) -> dict[str, str]
+    def set_values(self, values: Mapping[str, str]) -> None
+    def refresh(self) -> dict[str, str]
+    def set_locked(self, locked: bool) -> None
+```
+Layout (top to bottom, one `ttk.LabelFrame` per block, `grid` inside each block):
+1. "Show": a row per field (label, entry, error label), then the FPS row:
+   radiobuttons 30 / 60 / custom (variable `fps_choice`) + a 5-character entry `fps_custom`
+   (digits filter) packed in one small frame; its error label is `error_labels["fps"]`.
+2. "Input mapping": rows per field; a label with `hint_var` to the right of the first row.
+3. "Network": rows per field, then checkbox "Wait for complete source frames"
+   (`vars["wait_complete"]`, onvalue "1", offvalue "0").
+4. "Post-processing": checkbox "Skip first frames" (`vars["skip_enabled"]`) + entry
+   `skip_frames` (digits) in the same row; second row: a DISABLED checkbox
+   "Loop blend (in development)" that is never enabled.
+5. "Output folder": entry `output_dir` (NO input filter: the path may contain Cyrillic),
+   button "Browse..." (`filedialog.askdirectory`), error label below.
+6. A label with `summary_var` under all blocks.
+
+Input filter for an entry: `entry.configure(validate="key",
+validatecommand=(self.register(FILTERS[kind]), "%P"))`, so wrong characters cannot be typed.
+
+Behaviour:
+- Every variable (all `vars`, `fps_choice`) has `trace_add("write", ...)` calling `_changed()`.
+- `_changed()`: return if `_loading`; if not locked, `fps_custom` entry is "normal" only when
+  `fps_choice` is "custom", else "disabled"; then `refresh()`; then `on_change()` if set.
+- `get_values()`: dict with exactly the DEFAULTS keys in DEFAULTS order;
+  `"fps"` = `fps_choice` if it is "30"/"60", else the `fps_custom` text.
+- `set_values(values)`: `_loading = True`; for each DEFAULTS key take `values.get(key, DEFAULTS[key])`;
+  for "fps": a preset value -> `fps_choice` = value, `fps_custom` = ""; else `fps_choice` = "custom",
+  `fps_custom` = value. Then `_loading = False` and ONE `_changed()`.
+- `refresh()`: `errors = validate_form(get_values())`; each error label shows `errors.get(key, "")`;
+  `hint_var` = `universe_hint(start_universe)`; `summary_var` = `summary_line(values)`; return errors.
+- `set_locked(locked)`: `locked` attribute; every entry, checkbox, radiobutton and the Browse
+  button get state "disabled"/"normal" (the Loop blend checkbox stays disabled); after
+  unlocking, re-apply the `fps_custom` rule.
+- `on_change` is NOT called during construction: keep it `None` until `set_values` in
+  `__init__` has finished, then store the argument. (The app's callback reads `app.form`,
+  which does not exist yet while the form is being built.)
+
+### 10.2 ui/status_view.py (R08)
+
+```python
+COLUMNS = ("universe", "port", "packets", "lost", "age", "length")
+HEADINGS = ("Universe", "Port", "Packets", "Lost", "Last packet", "Length")
+STALE_AFTER: float = 1.0
+MAX_LOG_LINES: int = 500
+
+def universe_row(u: UniverseStatus) -> tuple[str, ...]
+    # (f"{p >> 8}.{(p >> 4) & 0x0F}.{p & 0x0F}", str(p), str(packets), str(lost), age, str(length))
+    # age: None -> "never"; > STALE_AFTER -> f"stale {age:.0f} s"; else f"{age * 1000:.0f} ms"
+def status_line(s: WorkerStatus) -> str
+    # seconds = frames / fps (0.0 if fps is 0); frames text "frames/target" if target_frames else "frames"
+    # f"{state} | frames {frames_text} ({seconds:.1f} s) | missing {counters.get('missing_frames', 0)}"
+    # f" | lost {counters.get('lost_packets', 0)} | packets {packets} | invalid {invalid}"
+def progress_percent(s: WorkerStatus) -> float
+    # 0.0 if target_frames <= 0, else min(100.0, 100.0 * frames / target_frames)
+
+class StatusView(ttk.Frame):
+    table: ttk.Treeview          # show="headings", COLUMNS/HEADINGS, height 10
+    line_var: tk.StringVar       # initial "stopped"
+    progress: ttk.Progressbar    # maximum 100.0
+    log_text: tk.Text            # state "disabled" except while appending
+    def __init__(self, master: tk.Misc) -> None
+    def show(self, s: WorkerStatus) -> None
+    def log(self, line: str) -> None
+    def log_lines(self) -> list[str]
+```
+- `show`: rows = `universe_row` for each universe. If the row count differs from the table,
+  delete all items and insert new ones; else update the existing items in place
+  (`table.item(item, values=row)`, keeps the item ids). Then `line_var` = `status_line(s)`,
+  `progress.configure(value=progress_percent(s))`.
+- `log(line)`: enable the Text, insert `line + "\n"` at the end, if there are more than
+  MAX_LOG_LINES lines delete the oldest, scroll to the end, disable again.
+- `log_lines()`: `log_text.get("1.0", "end-1c").splitlines()`.
+
+### 10.3 ui/app.py and run_recorder.py (R09)
+
+```python
+POLL_MS: int = 100
+TITLE: str = f"Art-Stream Recorder {RECORDER_VERSION}"
+
+class RecorderApp:
+    def __init__(self, root: tk.Tk, settings_path: Path) -> None
+    # public attributes: root, settings_path, worker (Worker | None), form, status_view,
+    #                    server_button, record_button
+    def toggle_server(self) -> None
+    def start_server(self) -> bool
+    def stop_server(self) -> None
+    def toggle_record(self) -> None
+    def close(self) -> None
+```
+Layout: `root.title(TITLE)`; form in grid (row 0, column 0); a right frame in (row 0,
+column 1) holding a button row ("Start server", "Start record") and the StatusView below it;
+column 1 and row 0 stretch. `root.protocol("WM_DELETE_WINDOW", self.close)`.
+The form is created with `on_change=self._update_buttons`.
+At the end of `__init__`: `_update_buttons()` and `_poll_id = root.after(POLL_MS, _poll)`.
+
+```
+start_server() -> bool:
+    values = form.get_values()
+    if form.refresh(): status_view.log("fix the highlighted fields first"); return False
+    config = parse_form(values); _save(values)
+    worker = Worker(config)
+    try: worker.start()
+    except OSError as exc:
+        status_view.log(f"error: cannot listen on {config.ip}:{config.port}: {exc}"); return False
+    self.worker = worker; form.set_locked(True); _poll_once(); return True
+
+stop_server():
+    if worker is not None: worker.stop(); _poll_once(); worker = None
+    form.set_locked(False); _update_buttons()
+
+toggle_server(): start_server() if worker is None else stop_server()
+toggle_record():
+    if worker is None: return
+    if worker.status().state in (STATE_ARMED, STATE_RECORDING): worker.stop_record()
+    else: worker.start_record()
+
+close():
+    _save(form.get_values())
+    if worker is not None: worker.stop(); worker = None
+    root.after_cancel(_poll_id); root.destroy()
+
+_save(values): save_settings(settings_path, values); on OSError log f"cannot save settings: {exc}"
+_poll(): _poll_once(); _poll_id = root.after(POLL_MS, _poll)
+_poll_once():
+    if worker is None: return
+    status = worker.status(); status_view.show(status)
+    for line in worker.take_messages(): status_view.log(line)
+    _update_buttons(status.state)
+
+_update_buttons(state=None):
+    if worker is None:
+        server_button: text "Start server", state "normal" only if validate_form(form.get_values()) is empty
+        record_button: text "Start record", state "disabled"; return
+    state = state or worker.status().state
+    server_button: text "Stop server", "disabled" while state is armed/recording/saving, else "normal"
+    record_button: text "Stop record" while armed/recording, else "Start record";
+                   "disabled" while saving, else "normal"
+```
+Stopping the server is impossible while a recording runs (button disabled), so a recording
+can only be lost by closing the window.
+
+`run_recorder.py`:
+```python
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # before project imports
+def main() -> int:
+    root = tk.Tk()
+    RecorderApp(root, Path(__file__).resolve().parent / SETTINGS_FILE)
+    root.mainloop()
+    return 0
+if __name__ == "__main__": sys.exit(main())
+```

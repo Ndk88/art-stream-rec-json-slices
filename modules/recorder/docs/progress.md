@@ -8,8 +8,9 @@
 | R04  | core/fields.py + tests                  | done   |
 | R05  | core/settings.py + tests                | done   |
 | R06  | core/worker.py + tests                  | done   |
-| R07  | ui/form.py                              | todo   |
-| R08  | ui/status_view.py + ui/app.py + entry   | todo   |
+| R07  | ui/form.py + tests                      | todo   |
+| R08  | ui/status_view.py + tests               | todo   |
+| R09  | ui/app.py + run_recorder.py + tests     | todo   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
