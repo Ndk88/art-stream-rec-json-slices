@@ -7,7 +7,7 @@ summary line produced by recorder.core.fields and recorder.core.tips.
 
 import tkinter as tk
 from collections.abc import Callable, Mapping
-from tkinter import filedialog, font as tkfont, ttk
+from tkinter import filedialog, ttk
 
 from recorder.core.fields import (
     DEFAULTS,
@@ -107,8 +107,9 @@ class FormPanel(ttk.Frame):
         """One titled block with the shared three-column grid (label, input, tip)."""
         block = ttk.LabelFrame(self, text=title, padding=(6, 2))
         block.pack(fill="x", padx=4, pady=2)
-        minsize = tkfont.nametofont("TkDefaultFont").measure("0" * LABEL_WIDTH)
-        block.columnconfigure(0, minsize=minsize)
+        probe = ttk.Label(block, width=LABEL_WIDTH)  # as wide as every field label
+        block.columnconfigure(0, minsize=probe.winfo_reqwidth())
+        probe.destroy()
         return block
 
     def _label(self, block: ttk.LabelFrame, row: int, text: str) -> None:
@@ -152,7 +153,7 @@ class FormPanel(ttk.Frame):
                                     variable=self.fps_choice)
             radio.pack(side="left", padx=(0, 6))
             self._radios.append(radio)
-        entry = ttk.Entry(box, textvariable=self.vars["fps_custom"])
+        entry = ttk.Entry(box, textvariable=self.vars["fps_custom"], width=5)  # small minimum
         self._set_filter(entry, DIGITS)
         entry.pack(side="left", fill="x", expand=True)
         self.entries["fps_custom"] = entry

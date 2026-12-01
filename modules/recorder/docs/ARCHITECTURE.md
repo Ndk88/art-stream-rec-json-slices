@@ -1039,7 +1039,6 @@ UniverseStatus: new LAST field  pps: float = 0.0     # the default keeps old cal
 
 Constants (the others stay):
 ```python
-from tkinter import font as tkfont
 from recorder.core.tips import field_tip, output_file_name     # universe_hint no longer imported
 LABEL_WIDTH: int = 20          # characters
 ENTRY_WIDTH: int = 32          # characters
@@ -1075,8 +1074,9 @@ Every block uses `grid` with three columns: 0 = label, 1 = input, 2 = tip. Small
 ```
 _block(title) -> ttk.LabelFrame:
     block = ttk.LabelFrame(self, text=title, padding=(6, 2)); block.pack(fill="x", padx=4, pady=2)
-    block.columnconfigure(0, minsize=tkfont.nametofont("TkDefaultFont").measure("0" * LABEL_WIDTH))
-    return block              # the minsize makes column 0 equally wide in EVERY block
+    probe = ttk.Label(block, width=LABEL_WIDTH)          # exactly as wide as a field label
+    block.columnconfigure(0, minsize=probe.winfo_reqwidth()); probe.destroy()
+    return block              # column 0 equally wide in EVERY block, also without labels
 _label(block, row, text):   ttk.Label(block, text=text, width=LABEL_WIDTH).grid(row=row, column=0, sticky="w")
 _tip(block, row, key):      tip = ttk.Label(block, style=TIP_STYLE, width=TIP_WIDTH, anchor="w")
                             tip.grid(row=row, column=2, sticky="we", padx=(8, 0), pady=1)
@@ -1094,7 +1094,9 @@ Layout, top to bottom:
      `box = ttk.Frame(block)`, `box.grid(row=row, column=1, sticky="we")`; in the box the
      radiobuttons with `text=choice.capitalize()` ("30", "60", "Custom"; the VALUES stay
      "30", "60", "custom") packed `side="left", padx=(0, 6)`, then the `fps_custom` entry
-     (digits filter) packed `side="left", fill="x", expand=True` so it reaches the tip column;
+     (digits filter, `width=5`: a small MINIMUM, without it the default 20 characters make
+     the whole input column of "Show" wider) packed `side="left", fill="x", expand=True`
+     so it stretches to the tip column;
      then `_tip(block, row, "fps")`.
    - "Network" adds `_check(block, len(fields), "wait_complete", "Wait for complete source frames")`.
    - "Input mapping" has NO extra hint label any more (the hint is inside the tip).

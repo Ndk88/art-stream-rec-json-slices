@@ -3,6 +3,7 @@
 import gc
 import tkinter as tk
 import unittest
+from tkinter import ttk
 
 from recorder.core.fields import DEFAULTS
 from recorder.core.tips import FIELD_TIPS
@@ -157,6 +158,29 @@ class TestFormPanel(unittest.TestCase):
         before = self.calls
         self.form.set_values(good())
         self.assertEqual(self.calls, before + 1)
+
+    def test_labels(self) -> None:
+        texts = [str(w.cget("text")) for block in self.form.winfo_children()
+                 for w in block.winfo_children() if isinstance(w, ttk.Label)]
+        for text in ("Duration (sec.)", "Slice Size (sec.)", "Start universe",
+                     "Chips per universe", "Output file name"):
+            self.assertIn(text, texts)
+        for text in texts:
+            self.assertNotIn("(0=", text)
+            self.assertNotIn("port-address", text)
+
+    def test_fps_row(self) -> None:
+        self.assertEqual([str(r.cget("text")) for r in self.form._radios], ["30", "60", "Custom"])
+        entry = self.form.entries["fps_custom"]
+        self.assertIn("e", entry.master.grid_info()["sticky"])
+        self.assertIn("w", entry.master.grid_info()["sticky"])
+        self.assertEqual(entry.pack_info()["fill"], "x")
+        self.assertEqual(int(str(entry.cget("width"))), 5)
+
+    def test_tip_column_aligned(self) -> None:
+        self.root.update_idletasks()
+        xs = {key: tip.winfo_x() for key, tip in self.form.tip_labels.items()}
+        self.assertEqual(len(set(xs.values())), 1, xs)
 
     def test_lock(self) -> None:
         self.form.set_locked(True)
