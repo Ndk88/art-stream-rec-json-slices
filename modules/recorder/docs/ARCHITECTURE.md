@@ -14,19 +14,20 @@ Python 3.13, Windows 11.
 ```
 modules/recorder/
   __init__.py              empty
-  run_recorder.py          R06  entry point (starts the window)
+  run_recorder.py          R08  entry point (starts the window)
   core/                    logic, no tkinter, fully unit-tested
     __init__.py            empty
     assembler.py           R01  ArtDmx packets -> complete source frames
     session.py             R02  frame clock, recording states, skip, duration, counters
     writer.py              R03  parts to disk, meta.json, zip
-    settings.py            R04  settings.json load/save
-    worker.py              R04  background thread: UDP receive + session, queue to UI
+    fields.py              R04  form field rules: input filters, validation, RecordConfig
+    settings.py            R05  settings.json load/save
+    worker.py              R06  background thread: UDP receive, session, writer, status
   ui/                      tkinter only, thin
     __init__.py            empty
-    form.py                R05  input fields, calculated line, validation
-    status_view.py         R06  universe table, counters, progress
-    app.py                 R06  main window, buttons, wiring
+    form.py                R07  input fields, calculated line, highlighting
+    status_view.py         R08  universe table, counters, progress
+    app.py                 R08  main window, buttons, wiring
   tests/
     __init__.py            empty
     test_<file>.py         one per core file
@@ -37,8 +38,8 @@ Entry point is `run_recorder.py`, NOT `recorder.py`: a file named like its packa
 shadow the package on import. `run_recorder.py` puts `modules/` at the front of `sys.path`:
 `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`.
 
-Dependency direction: `common` <- `core.assembler` <- `core.session` <- `core.writer`
-<- `core.worker` <- `ui.*` <- `run_recorder.py`.
+Dependency direction: `common` <- `core.assembler` <- `core.session` <- `core.writer`;
+`common` <- `core.fields` <- `core.settings`; `core.*` <- `core.worker` <- `ui.*` <- `run_recorder.py`.
 
 ## 3. Data flow
 
@@ -47,10 +48,10 @@ worker thread:
   UDP packet -> parse_packet -> FrameAssembler.on_packet      (assembler: R01)
               if it returned True -> RecordingSession.on_source_frame(latest_complete(), now)
   every loop -> RecordingSession.tick(now) -> frames -> PartWriter.add_frame
-  ~10 Hz     -> status snapshot -> queue.Queue -> UI
+  ~10 Hz     -> status snapshot (stored under a lock) + message list
 UI thread (tkinter mainloop):
-  root.after(100 ms) -> read queue -> update table/counters
-  buttons -> command queue -> worker
+  root.after(100 ms) -> worker.status(), worker.take_messages() -> update table/log
+  buttons -> worker.start_record() / stop_record() (command queue)
 ```
 
 Frame model (decided):
@@ -317,26 +318,262 @@ On any error before step 7 the temp folder is kept (useful for debugging).
 
 `abort()`: close the open file if any, `shutil.rmtree(temp_dir, ignore_errors=True)`.
 
-## 7. core/settings.py and core/worker.py (R04, outline)
+## 7. core/fields.py (R04)
 
-- `settings.json` next to `run_recorder.py`: all UI field values; missing or broken file ->
-  defaults; unknown keys ignored.
-- Worker thread owns the socket, assembler, session and writer. UI talks to it only through
-  two `queue.Queue` objects (commands in, status snapshots out). Socket timeout 5 ms.
-- Status snapshot (~10 Hz): state, elapsed seconds, recorded frames, counters,
-  `universe_status` list, last error text.
+All form values travel as `dict[str, str]` (tkinter variables as text; checkboxes "0"/"1").
+Rules decided by the user: every text field is **Latin only** (printable ASCII 32..126);
+every number field accepts **digits only**. The output folder path is the one exception
+(it may contain Cyrillic, e.g. `C:\Users\Андрей\...`, and is not part of the show data).
 
-## 8. UI (R05, R06, outline)
+### 7.1 Constants (exact values)
+
+```python
+MAX_PARTS: int = 9999
+DEFAULTS: dict[str, str] = {
+    "installation_name": "Installation", "chips_tag": "chip", "chips": "104",
+    "sequence_name": "Sequence", "sequence_version": "1", "duration_s": "10", "fps": "60",
+    "part_seconds": "60", "developer_notes": "", "start_universe": "0", "start_channel": "1",
+    "chips_per_universe": "0", "skip_enabled": "0", "skip_frames": "0", "wait_complete": "1",
+    "ip": "0.0.0.0", "port": "6454", "output_dir": "",
+}   # this key order is also the order in settings.json
+REQUIRED_TEXT_KEYS: tuple[str, ...] = ("installation_name", "chips_tag", "sequence_name")
+TEXT_KEYS: tuple[str, ...] = REQUIRED_TEXT_KEYS + ("developer_notes",)
+INT_RANGES: dict[str, tuple[int, int]] = {
+    "chips": (1, 100000), "sequence_version": (1, 9999), "duration_s": (0, 86400),
+    "fps": (1, 60), "part_seconds": (1, 3600), "start_universe": (0, 32767),
+    "start_channel": (1, 509), "chips_per_universe": (0, 128), "skip_frames": (0, 100000),
+    "port": (1, 65535),
+}
+BOOL_KEYS: tuple[str, ...] = ("skip_enabled", "wait_complete")
+LAYOUT_KEYS: tuple[str, ...] = ("chips", "start_universe", "start_channel", "chips_per_universe")
+```
+
+### 7.2 RecordConfig
+
+```python
+@dataclass(frozen=True, slots=True)
+class RecordConfig:
+    info: ShowInfo            # names stripped of surrounding spaces, sequence_version int
+    layout: Layout            # make_layout(chips, start_universe, start_channel, chips_per_universe)
+    fps: int
+    duration_frames: int      # duration_s * fps (0 = manual stop)
+    frames_per_part: int      # part_seconds * fps
+    skip_frames: int          # skip_frames if skip_enabled == "1" else 0
+    wait_complete: bool       # wait_complete == "1"
+    developer_notes: str      # as typed (not stripped)
+    ip: str
+    port: int
+    output_dir: Path
+```
+
+### 7.3 Functions
+
+```python
+def is_latin_text(text: str) -> bool        # all(32 <= ord(ch) <= 126 for ch in text); "" -> True
+def allow_text_input(proposed: str) -> bool # Tk validatecommand: is_latin_text(proposed)
+def allow_digits_input(proposed: str) -> bool
+    # proposed == "" or (proposed.isascii() and proposed.isdigit())
+def allow_ip_input(proposed: str) -> bool   # len <= 15 and only the characters 0-9 and "."
+def is_ipv4(text: str) -> bool              # exactly 4 dot-separated parts, each ASCII digits,
+                                            # at most 3 digits, value <= 255
+def universe_hint(text: str) -> str
+    # "" unless allow_digits_input(text), text != "" and int(text) <= 32767;
+    # else f"{p >> 8}.{(p >> 4) & 0x0F}.{p & 0x0F}"   (291 -> "1.2.3")
+def validate_form(values: Mapping[str, str]) -> dict[str, str]
+def parse_form(values: Mapping[str, str]) -> RecordConfig
+def summary_line(values: Mapping[str, str]) -> str
+```
+
+`validate_form(values)` returns `{key: message}` (empty = valid). A missing key counts as "".
+Checks, each key gets at most one message:
+1. TEXT_KEYS: not `is_latin_text` -> `"Latin letters only"`; else a REQUIRED_TEXT_KEYS value
+   that is empty after `.strip()` -> `"required"`.
+2. INT_RANGES (in dict order): not (`isascii()` and `isdigit()`) -> `"numbers only"`;
+   out of range -> `f"must be {low}..{high}"`.
+3. BOOL_KEYS: not "0" or "1" -> `"must be 0 or 1"`.
+4. `ip`: not `is_ipv4` -> `"invalid IPv4 address"`.
+5. `output_dir` empty after `.strip()` -> `"choose an output folder"`.
+6. If all LAYOUT_KEYS passed step 2: `make_layout(...)` raising ValueError ->
+   `errors["chips_per_universe"] = "layout does not fit Art-Net"`.
+7. If `duration_s` and `part_seconds` passed step 2 and
+   `math.ceil(duration_s / part_seconds) > MAX_PARTS` -> `errors["part_seconds"] = "more than 9999 parts"`.
+
+`parse_form(values)`: if `validate_form` is not empty, take the alphabetically first key and
+`raise ValueError(f"{key}: {message}")`; otherwise build RecordConfig as in 7.2.
+
+`summary_line(values)`: if any of LAYOUT_KEYS, "fps", "duration_s", "part_seconds" has an
+error -> `"check the highlighted fields"`. Else with `layout = make_layout(...)`,
+`head = f"{layout.chips_per_universe} chips/universe | {layout.universes} universes | stride {layout.stride}"`,
+`per_part = part_seconds * fps`:
+- duration_s == 0 -> `f"{head} | manual stop | {per_part} frames per part"`
+- else `frames = duration_s * fps` -> `f"{head} | {frames} frames | {math.ceil(frames / per_part)} parts"`
+
+## 8. core/settings.py (R05)
+
+```python
+SETTINGS_FILE: str = "settings.json"
+def load_settings(path: Path) -> dict[str, str]
+def save_settings(path: Path, values: Mapping[str, str]) -> None
+```
+`load_settings`: start from `dict(DEFAULTS)` (a copy); read `json.loads(path.read_text(encoding="utf-8"))`;
+on `OSError`, `UnicodeDecodeError`, `json.JSONDecodeError` or a non-dict -> return the copy.
+For each key of DEFAULTS, take the file value only if it is a `str`. Unknown keys are ignored.
+Never raises.
+
+`save_settings`: `data = {key: str(values.get(key, DEFAULTS[key])) for key in DEFAULTS}`;
+write `json.dumps(data, ensure_ascii=False, indent=2)` (UTF-8) to `path.name + ".tmp"` in the
+same folder, then `os.replace` it onto `path`.
+
+The app keeps `settings.json` next to `run_recorder.py`.
+
+## 9. core/worker.py (R06)
+
+### 9.1 Constants and helpers
+
+```python
+RECORDER_VERSION: str = "0.1.0"
+RECV_BUFSIZE: int = 2048
+SOCKET_TIMEOUT: float = 0.005
+RCVBUF_BYTES: int = 8 * 1024 * 1024
+STATUS_INTERVAL: float = 0.1
+TEMP_PREFIX: str = "_recording_"
+STATE_LISTENING = "listening"; STATE_ARMED = "armed"; STATE_RECORDING = "recording"
+STATE_SAVING = "saving"; STATE_STOPPED = "stopped"          # all str
+
+@dataclass(frozen=True, slots=True)
+class WorkerStatus:
+    state: str
+    frames: int                     # session.frames_out, 0 without a session
+    target_frames: int              # config.duration_frames
+    fps: int
+    counters: dict[str, int]        # session.debug_counters(), {} without a session
+    universes: tuple[UniverseStatus, ...]
+    packets: int                    # valid ArtDmx/ArtNzs packets received
+    invalid: int                    # datagrams that raised ArtNetParseError
+
+def now_text() -> str               # datetime.now().astimezone().replace(microsecond=0).isoformat()
+def open_socket(ip: str, port: int) -> socket.socket
+    # AF_INET/SOCK_DGRAM; try SO_RCVBUF = RCVBUF_BYTES (ignore OSError); bind((ip, port));
+    # on bind failure close the socket and re-raise.
+```
+
+### 9.2 Worker
+
+```python
+class Worker:
+    def __init__(self, config: RecordConfig, clock: Callable[[], float] = time.monotonic) -> None
+    config: RecordConfig; assembler: FrameAssembler          # public attributes
+    address -> tuple[str, int]      # @property: self._sock.getsockname()
+    def start(self) -> None
+    def start_record(self) -> None  # self._commands.put("start")
+    def stop_record(self) -> None   # self._commands.put("stop")
+    def stop(self, timeout: float = 5.0) -> None   # put("shutdown"), join the thread
+    def status(self) -> WorkerStatus               # under self._lock
+    def take_messages(self) -> list[str]           # under the lock: return the list, start a new one
+```
+Private state: `_clock`, `_commands: queue.Queue[str]`, `_lock = threading.Lock()`,
+`_messages: list[str]`, `_status` (initially state STATE_STOPPED, frames 0,
+target config.duration_frames, fps config.fps, {}, (), 0, 0), `_sock`, `_thread`,
+`_session: RecordingSession | None`, `_writer: PartWriter | None`, `_seq_id`, `_recorded_at`,
+`_packets = 0`, `_invalid = 0`. `_say(text)` appends a message under the lock.
+
+The thread is the ONLY place that touches the socket, assembler, session and writer after
+`start()`. The UI thread only calls the public methods.
+
+Messages (exact): `f"listening on {ip}:{port}"`, `"record armed: waiting for Art-Net"`,
+`"already recording"`, `"saving"`, `f"saved: {zip_path}"`, `f"error: {exc}"`,
+`"recording aborted"`, `"stopped"`.
+
+```
+start():
+    _sock = open_socket(config.ip, config.port)          # OSError goes to the caller
+    _say(f"listening on {ip}:{port}") with (ip, port) = address
+    _publish_status()
+    _thread = threading.Thread(target=_run, name="artnet-worker", daemon=True); _thread.start()
+
+_run():
+    _sock.settimeout(SOCKET_TIMEOUT); next_status = 0.0
+    try:
+        while _handle_commands():
+            _receive(); _record_step()
+            now = _clock()
+            if now >= next_status: _publish_status(); next_status = now + STATUS_INTERVAL
+    finally:
+        if _writer is not None: _writer.abort(); _writer = None; _say("recording aborted")
+        _sock.close(); _say("stopped"); _publish_status(STATE_STOPPED)
+
+_handle_commands() -> bool:          # False = shutdown
+    loop: command = _commands.get_nowait() (queue.Empty -> return True)
+        "shutdown" -> return False
+        "start"    -> _begin_record()
+        "stop"     -> if _session is not None: _session.stop()
+
+_begin_record():
+    if _writer is not None: _say("already recording"); return
+    _seq_id = str(uuid.uuid4()); _recorded_at = now_text()
+    try: _writer = PartWriter(config.output_dir / f"{TEMP_PREFIX}{_seq_id[:8]}",
+                              config.layout.stride, config.frames_per_part)
+    except OSError as exc: _say(f"error: {exc}"); return
+    _session = RecordingSession(assembler, config.fps, config.wait_complete,
+                                config.skip_frames, config.duration_frames)
+    _say("record armed: waiting for Art-Net")
+
+_receive():
+    try: raw, _addr = _sock.recvfrom(RECV_BUFSIZE)
+    except (TimeoutError, ConnectionResetError): return
+    now = _clock()
+    try: packet = parse_packet(raw)
+    except ArtNetParseError: _invalid += 1; return
+    if not isinstance(packet, ArtDmxPacket): return
+    _packets += 1
+    if assembler.on_packet(packet, now) and _session is not None and _writer is not None
+            and _session.state in (ARMED, RECORDING):
+        _session.on_source_frame(assembler.latest_complete(), now)
+
+_record_step():
+    if _session is None or _writer is None: return
+    if _session.state in (ARMED, RECORDING):
+        for frame in _session.tick(_clock()): _writer.add_frame(frame)
+    if _session.state not in (ARMED, RECORDING): _save(_session, _writer)
+
+_save(session, writer):
+    _publish_status(STATE_SAVING); _say("saving")
+    try:
+        path = writer.finish(config.output_dir, config.info, config.layout, config.fps,
+                             session.debug_counters(), config.developer_notes, _seq_id,
+                             _recorded_at, RECORDER_VERSION)
+        _say(f"saved: {path}")
+    except (ValueError, OSError) as exc:
+        if writer.frames_total == 0: writer.abort()      # nothing recorded: drop the temp folder
+        _say(f"error: {exc}")
+    _writer = None                                       # the session stays for the last status
+
+_state() -> str:
+    _writer is None or _session is None -> STATE_LISTENING
+    _session.state == ARMED -> STATE_ARMED; RECORDING -> STATE_RECORDING; else STATE_SAVING
+
+_publish_status(state=None): build WorkerStatus (state or _state(), counters from the session,
+    universes = tuple(assembler.universe_status(_clock()))) and store it under the lock.
+```
+Saving runs in the worker thread: receiving pauses for ~2.5 s per minute of a 12-universe
+show. This is fine because the recording is already finished.
+
+## 10. UI (R07, R08, outline)
 
 Left column, "Show": Installation name, Chips tag, Chips count, Sequence name,
 Sequence version (int), Duration in seconds (0 = manual stop), FPS (30 / 60 / custom 1..60),
 Part length in seconds (default 60), Developer notes.
 "Input mapping": Start universe (port-address, with "N.S.U" hint), Start channel,
 Chips per universe (0 = auto).
-Calculated line (read-only): chips per universe, universes, stride, total frames, parts.
+Calculated line (read-only): `summary_line(values)`.
 "Post-processing": Skip first frames (checkbox + count); Loop blend (disabled,
 label "in development").
 Output folder + Browse.
+
+Input filtering uses Tk `validatecommand` with `allow_text_input` / `allow_digits_input` /
+`allow_ip_input` (`%P` = proposed text), so wrong characters cannot be typed at all.
+Fields listed by `validate_form` are highlighted; Start Server is enabled only when the
+form is valid; the form is locked while the server runs (the worker uses one RecordConfig).
 
 Right column: IP, UDP port, Start/Stop server, universe status table, Start/Stop record,
 checkbox "Wait for complete source frames" (default on),

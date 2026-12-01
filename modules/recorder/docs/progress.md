@@ -5,9 +5,11 @@
 | R01  | core/assembler.py + tests               | done   |
 | R02  | core/session.py + tests                 | done   |
 | R03  | core/writer.py + tests                  | done   |
-| R04  | core/settings.py + core/worker.py       | todo   |
-| R05  | ui/form.py                              | todo   |
-| R06  | ui/status_view.py + ui/app.py + entry   | todo   |
+| R04  | core/fields.py + tests                  | todo   |
+| R05  | core/settings.py + tests                | todo   |
+| R06  | core/worker.py + tests                  | todo   |
+| R07  | ui/form.py                              | todo   |
+| R08  | ui/status_view.py + ui/app.py + entry   | todo   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
