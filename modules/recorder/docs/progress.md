@@ -6,7 +6,7 @@
 | R02  | core/session.py + tests                 | done   |
 | R03  | core/writer.py + tests                  | done   |
 | R04  | core/fields.py + tests                  | done   |
-| R05  | core/settings.py + tests                | todo   |
+| R05  | core/settings.py + tests                | done   |
 | R06  | core/worker.py + tests                  | todo   |
 | R07  | ui/form.py                              | todo   |
 | R08  | ui/status_view.py + ui/app.py + entry   | todo   |
@@ -18,3 +18,4 @@
 2026-11-30: R03 done — PartWriter (streaming parts, meta.json, level-9 zip) per ARCHITECTURE section 6, 7 new unittest tests, full recorder suite of 33 tests all pass.
 2026-11-30 Review fix (reviewer): writer uses new zip_base_name(inst, seq, version); test_writer names updated.
 2026-12-01: R04 done — fields.py (input filters, validate_form, parse_form, summary_line, RecordConfig) per ARCHITECTURE section 7, 14 new unittest tests, full recorder suite of 47 tests all pass.
+2026-12-01: R05 done — settings.py (load_settings never raises, atomic save with ensure_ascii=False) per ARCHITECTURE section 8, 6 new unittest tests, full recorder suite of 53 tests all pass.
