@@ -1,12 +1,13 @@
-"""Input form panel for the recorder (R07).
+"""Input form panel for the recorder (R07; tip column per ARCHITECTURE 12.2).
 
 Thin tkinter layer: the form only shows fields, filters typing and shows the
-error messages and the calculated summary line produced by recorder.core.fields.
+grey tip texts, error messages, the output file name and the calculated
+summary line produced by recorder.core.fields and recorder.core.tips.
 """
 
 import tkinter as tk
 from collections.abc import Callable, Mapping
-from tkinter import filedialog, ttk
+from tkinter import filedialog, font as tkfont, ttk
 
 from recorder.core.fields import (
     DEFAULTS,
@@ -15,24 +16,31 @@ from recorder.core.fields import (
     allow_name_input,
     allow_text_input,
     summary_line,
-    universe_hint,
     validate_form,
 )
+from recorder.core.tips import field_tip, output_file_name
 
 TEXT, NAME, DIGITS, IP, PATH = "text", "name", "digits", "ip", "path"
 FPS_PRESETS: tuple[str, ...] = ("30", "60")
 FPS_CUSTOM: str = "custom"
 ERROR_COLOR: str = "#c62828"
-SUMMARY_WRAP: int = 440
+LABEL_WIDTH: int = 20
+ENTRY_WIDTH: int = 32
+TIP_WIDTH: int = 44
+SUMMARY_WRAP: int = 700
+TIP_STYLE: str = "Tip.TLabel"
+TIP_ERROR_STYLE: str = "TipError.TLabel"
+TIP_BACKGROUND: str = "#e6e8ef"
+TIP_COLOR: str = "#455a64"
 SECTIONS = (                       # (title, ((key, label, kind), ...)), in this order
     ("Show", (("installation_name", "Installation name", NAME), ("chips_tag", "Chips tag", TEXT),
               ("chips", "Chips count", DIGITS), ("sequence_name", "Sequence name", NAME),
               ("sequence_version", "Sequence version", DIGITS),
-              ("duration_s", "Duration, s (0 = manual stop)", DIGITS),
-              ("part_seconds", "Part length, s", DIGITS), ("developer_notes", "Developer notes", TEXT))),
-    ("Input mapping", (("start_universe", "Start universe (port-address)", DIGITS),
+              ("duration_s", "Duration (sec.)", DIGITS),
+              ("part_seconds", "Slice Size (sec.)", DIGITS), ("developer_notes", "Developer notes", TEXT))),
+    ("Input mapping", (("start_universe", "Start universe", DIGITS),
                        ("start_channel", "Start channel", DIGITS),
-                       ("chips_per_universe", "Chips per universe (0 = auto)", DIGITS))),
+                       ("chips_per_universe", "Chips per universe", DIGITS))),
     ("Network", (("ip", "Listen IP", IP), ("port", "UDP port", DIGITS))),
 )
 FILTERS: dict[str, Callable[[str], bool]] = {
@@ -41,17 +49,25 @@ FILTERS: dict[str, Callable[[str], bool]] = {
 }
 
 
+def capitalize(text: str) -> str:
+    """Uppercase the first character, keep the rest unchanged ("" -> "")."""
+    return text[:1].upper() + text[1:]
+
+
 class FormPanel(ttk.Frame):
-    """The recorder input form: sections, typing filters, errors and summary line."""
+    """The recorder input form: sections, tip column, typing filters and summary."""
 
     def __init__(self, master: tk.Misc, values: Mapping[str, str],
                  on_change: Callable[[], None] | None = None) -> None:
         super().__init__(master)
+        style = ttk.Style(self)
+        style.configure(TIP_STYLE, background=TIP_BACKGROUND, foreground=TIP_COLOR, padding=(6, 1))
+        style.configure(TIP_ERROR_STYLE, background=TIP_BACKGROUND, foreground=ERROR_COLOR, padding=(6, 1))
         self.vars: dict[str, tk.StringVar] = {}
         self.entries: dict[str, ttk.Entry] = {}
-        self.error_labels: dict[str, ttk.Label] = {}
+        self.tip_labels: dict[str, ttk.Label] = {}
         self.summary_var = tk.StringVar(self, value="")
-        self.hint_var = tk.StringVar(self, value="")
+        self.output_name_var = tk.StringVar(self, value="")
         self.fps_choice = tk.StringVar(self, value=FPS_PRESETS[-1])
         self.locked: bool = False
         self.on_change: Callable[[], None] | None = None
@@ -74,100 +90,103 @@ class FormPanel(ttk.Frame):
     def _build(self) -> None:
         """Create the layout blocks, top to bottom."""
         for title, fields in SECTIONS:
-            block = ttk.LabelFrame(self, text=title)
-            block.pack(fill="x", padx=4, pady=2)
+            block = self._block(title)
+            for row, (key, label, kind) in enumerate(fields):
+                self._field_row(block, row, key, label, kind)
             if title == "Show":
-                self._build_show(block, fields)
-            elif title == "Input mapping":
-                self._build_mapping(block, fields)
-            else:
-                self._build_network(block, fields)
+                self._build_fps_row(block, len(fields))
+            elif title == "Network":
+                self._check(block, len(fields), "wait_complete", "Wait for complete source frames")
         self._build_post_processing()
         self._build_output_folder()
         self.summary_label = ttk.Label(self, textvariable=self.summary_var,
                                        wraplength=SUMMARY_WRAP, justify="left")
         self.summary_label.pack(fill="x", padx=6, pady=(4, 2))
 
+    def _block(self, title: str) -> ttk.LabelFrame:
+        """One titled block with the shared three-column grid (label, input, tip)."""
+        block = ttk.LabelFrame(self, text=title, padding=(6, 2))
+        block.pack(fill="x", padx=4, pady=2)
+        minsize = tkfont.nametofont("TkDefaultFont").measure("0" * LABEL_WIDTH)
+        block.columnconfigure(0, minsize=minsize)
+        return block
+
+    def _label(self, block: ttk.LabelFrame, row: int, text: str) -> None:
+        """Field label in column 0, equally wide in every block."""
+        ttk.Label(block, text=text, width=LABEL_WIDTH).grid(row=row, column=0, sticky="w")
+
+    def _tip(self, block: ttk.LabelFrame, row: int, key: str) -> None:
+        """Grey tip label in the shared tip column (column 2)."""
+        tip = ttk.Label(block, style=TIP_STYLE, width=TIP_WIDTH, anchor="w")
+        tip.grid(row=row, column=2, sticky="we", padx=(8, 0), pady=1)
+        self.tip_labels[key] = tip
+
+    def _check(self, block: ttk.LabelFrame, row: int, key: str, text: str) -> ttk.Checkbutton:
+        """Checkbox in column 0 spanning the input column."""
+        check = ttk.Checkbutton(block, text=text, variable=self.vars[key], onvalue="1", offvalue="0")
+        check.grid(row=row, column=0, columnspan=2, sticky="w")
+        self._checkboxes.append(check)
+        return check
+
     def _field_row(self, block: ttk.LabelFrame, row: int, key: str, label: str, kind: str) -> None:
-        """One row: label, filtered entry, error label."""
-        ttk.Label(block, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8))
-        entry = ttk.Entry(block, textvariable=self.vars[key], width=20)
+        """One row: label, filtered entry, tip."""
+        self._label(block, row, label)
+        entry = ttk.Entry(block, textvariable=self.vars[key], width=ENTRY_WIDTH)
         if kind in FILTERS:
             self._set_filter(entry, kind)
-        entry.grid(row=row, column=1, sticky="we")
-        error = ttk.Label(block, text="")
-        error.grid(row=row, column=2, sticky="w", padx=(8, 0))
+        entry.grid(row=row, column=1, sticky="we", pady=1)
         self.entries[key] = entry
-        self.error_labels[key] = error
-        block.columnconfigure(1, weight=1)
+        self._tip(block, row, key)
 
     def _set_filter(self, entry: ttk.Entry, kind: str) -> None:
         """Attach the typing filter so wrong characters cannot be entered."""
         entry.configure(validate="key", validatecommand=(self.register(FILTERS[kind]), "%P"))
 
-    def _build_show(self, block: ttk.LabelFrame, fields: tuple) -> None:
-        for row, (key, label, kind) in enumerate(fields):
-            self._field_row(block, row, key, label, kind)
-        row = len(fields)
-        ttk.Label(block, text="FPS").grid(row=row, column=0, sticky="w", padx=(0, 8))
-        fps_frame = ttk.Frame(block)
-        fps_frame.grid(row=row, column=1, sticky="w")
+    def _build_fps_row(self, block: ttk.LabelFrame, row: int) -> None:
+        """FPS row: radiobuttons 30/60/Custom and the fps_custom entry in one frame."""
+        self._label(block, row, "FPS")
+        box = ttk.Frame(block)
+        box.grid(row=row, column=1, sticky="we")
         for choice in (*FPS_PRESETS, FPS_CUSTOM):
-            radio = ttk.Radiobutton(fps_frame, text=choice, value=choice, variable=self.fps_choice)
+            radio = ttk.Radiobutton(box, text=choice.capitalize(), value=choice,
+                                    variable=self.fps_choice)
             radio.pack(side="left", padx=(0, 6))
             self._radios.append(radio)
-        entry = ttk.Entry(fps_frame, textvariable=self.vars["fps_custom"], width=5)
+        entry = ttk.Entry(box, textvariable=self.vars["fps_custom"])
         self._set_filter(entry, DIGITS)
-        entry.pack(side="left")
+        entry.pack(side="left", fill="x", expand=True)
         self.entries["fps_custom"] = entry
-        error = ttk.Label(block, text="")
-        error.grid(row=row, column=2, sticky="w", padx=(8, 0))
-        self.error_labels["fps"] = error
-
-    def _build_mapping(self, block: ttk.LabelFrame, fields: tuple) -> None:
-        for row, (key, label, kind) in enumerate(fields):
-            self._field_row(block, row, key, label, kind)
-        ttk.Label(block, textvariable=self.hint_var).grid(row=0, column=3, sticky="w", padx=(8, 0))
-
-    def _build_network(self, block: ttk.LabelFrame, fields: tuple) -> None:
-        for row, (key, label, kind) in enumerate(fields):
-            self._field_row(block, row, key, label, kind)
-        check = ttk.Checkbutton(block, text="Wait for complete source frames",
-                                variable=self.vars["wait_complete"], onvalue="1", offvalue="0")
-        check.grid(row=len(fields), column=0, columnspan=3, sticky="w")
-        self._checkboxes.append(check)
+        self._tip(block, row, "fps")
 
     def _build_post_processing(self) -> None:
-        block = ttk.LabelFrame(self, text="Post-processing")
-        block.pack(fill="x", padx=4, pady=2)
-        check = ttk.Checkbutton(block, text="Skip first frames",
-                                variable=self.vars["skip_enabled"], onvalue="1", offvalue="0")
-        check.grid(row=0, column=0, sticky="w")
-        self._checkboxes.append(check)
-        entry = ttk.Entry(block, textvariable=self.vars["skip_frames"], width=10)
+        """Skip-first-frames row and the always-disabled Loop blend checkbox."""
+        block = self._block("Post-processing")
+        check = self._check(block, 0, "skip_enabled", "Skip first frames")
+        check.grid_configure(columnspan=1)
+        entry = ttk.Entry(block, textvariable=self.vars["skip_frames"], width=ENTRY_WIDTH)
         self._set_filter(entry, DIGITS)
-        entry.grid(row=0, column=1, sticky="w", padx=(8, 0))
+        entry.grid(row=0, column=1, sticky="we", pady=1)
         self.entries["skip_frames"] = entry
-        error = ttk.Label(block, text="")
-        error.grid(row=0, column=2, sticky="w", padx=(8, 0))
-        self.error_labels["skip_frames"] = error
-        loop_blend = ttk.Checkbutton(block, text="Loop blend (in development)",
-                                     variable=self._loop_blend_var, state="disabled")
-        loop_blend.grid(row=1, column=0, sticky="w")
-        self._loop_blend_check = loop_blend
+        self._tip(block, 0, "skip_frames")
+        self._loop_blend_check = ttk.Checkbutton(block, text="Loop blend (in development)",
+                                                 variable=self._loop_blend_var, state="disabled")
+        self._loop_blend_check.grid(row=1, column=0, columnspan=2, sticky="w")
 
     def _build_output_folder(self) -> None:
-        block = ttk.LabelFrame(self, text="Output folder")
-        block.pack(fill="x", padx=4, pady=2)
-        entry = ttk.Entry(block, textvariable=self.vars["output_dir"], width=40)
-        entry.grid(row=0, column=0, sticky="we")
+        """Folder row with Browse, the output file name and the hidden folder error."""
+        block = self._block("Output folder")
+        self._label(block, 0, "Folder")
+        entry = ttk.Entry(block, textvariable=self.vars["output_dir"], width=ENTRY_WIDTH)
+        entry.grid(row=0, column=1, sticky="we", pady=1)
         self.entries["output_dir"] = entry
         self._browse_button = ttk.Button(block, text="Browse...", command=self._browse)
-        self._browse_button.grid(row=0, column=1, padx=(8, 0))
-        error = ttk.Label(block, text="")
-        error.grid(row=1, column=0, columnspan=2, sticky="w")
-        self.error_labels["output_dir"] = error
-        block.columnconfigure(0, weight=1)
+        self._browse_button.grid(row=0, column=2, sticky="w", padx=(8, 0))
+        self._label(block, 1, "Output file name")
+        ttk.Label(block, textvariable=self.output_name_var).grid(row=1, column=1, columnspan=2,
+                                                                 sticky="w")
+        self.folder_error: ttk.Label = ttk.Label(block, style=TIP_ERROR_STYLE, anchor="w")
+        self.folder_error.grid(row=2, column=1, columnspan=2, sticky="we")
+        self.folder_error.grid_remove()
 
     def _browse(self) -> None:
         """Open the folder picker and store the chosen path."""
@@ -216,16 +235,21 @@ class FormPanel(ttk.Frame):
         self._changed()
 
     def refresh(self) -> dict[str, str]:
-        """Re-run validation; show error labels, the universe hint and the summary."""
-        errors = validate_form(self.get_values())
-        for key, label in self.error_labels.items():
-            message = errors.get(key, "")
-            if message:
-                label.configure(text=message, foreground=ERROR_COLOR)
+        """Re-run validation; show tips or errors, the output file name and the summary."""
+        values = self.get_values()
+        errors = validate_form(values)
+        for key, label in self.tip_labels.items():
+            if key in errors:
+                label.configure(text=capitalize(errors[key]), style=TIP_ERROR_STYLE)
             else:
-                label.configure(text="")
-        self.hint_var.set(universe_hint(self.vars["start_universe"].get()))
-        self.summary_var.set(summary_line(self.get_values()))
+                label.configure(text=field_tip(key, values), style=TIP_STYLE)
+        if "output_dir" in errors:
+            self.folder_error.configure(text=capitalize(errors["output_dir"]))
+            self.folder_error.grid()
+        else:
+            self.folder_error.grid_remove()
+        self.output_name_var.set(output_file_name(values) or "-")
+        self.summary_var.set(summary_line(values))
         return errors
 
     def set_locked(self, locked: bool) -> None:

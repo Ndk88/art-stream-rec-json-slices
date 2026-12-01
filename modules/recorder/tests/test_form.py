@@ -1,11 +1,18 @@
-"""Tests for recorder.ui.form (R07)."""
+"""Tests for recorder.ui.form (R07; tip column per R16)."""
 
 import gc
 import tkinter as tk
 import unittest
 
 from recorder.core.fields import DEFAULTS
-from recorder.ui.form import FormPanel, SUMMARY_WRAP
+from recorder.core.tips import FIELD_TIPS
+from recorder.ui.form import (
+    FormPanel,
+    SUMMARY_WRAP,
+    TIP_ERROR_STYLE,
+    TIP_STYLE,
+    capitalize,
+)
 
 
 def good() -> dict[str, str]:
@@ -73,24 +80,58 @@ class TestFormPanel(unittest.TestCase):
         entry.insert("end", "D:\\Шоу")
         self.assertEqual(self.form.get_values()["output_dir"], "D:\\Шоу")
 
-    def test_errors_and_summary(self) -> None:
-        self.assertEqual(self.form.refresh(), {})
+    def test_tips_column(self) -> None:
+        self.assertEqual(set(self.form.tip_labels), set(FIELD_TIPS))
+        self.form.refresh()
+        for key, tip in FIELD_TIPS.items():
+            label = self.form.tip_labels[key]
+            if key == "start_universe":
+                tip += ": 0.0.0 (U0)"
+            elif key == "chips_per_universe":
+                tip += " (now 128)"
+            with self.subTest(key=key):
+                self.assertEqual(label.cget("text"), tip)
+                self.assertEqual(label.cget("style"), TIP_STYLE)
         self.assertEqual(
             self.form.summary_var.get(),
             "128 chips/universe | 1 universes | stride 416 | 600 frames | 1 slices",
         )
-        self.assertEqual(self.form.hint_var.get(), "0.0.0")
+
+    def test_errors_and_summary(self) -> None:
+        self.assertEqual(self.form.refresh(), {})
+        self.assertEqual(self.form.output_name_var.get(), "Installation_Sequence_v1.zip")
+        self.assertFalse(self.form.folder_error.grid_info())
         self.form.vars["sequence_name"].set("")
         self.form.vars["start_universe"].set("291")
-        self.assertEqual(self.form.error_labels["sequence_name"].cget("text"), "required")
-        self.assertEqual(self.form.hint_var.get(), "1.2.3")
+        self.assertEqual(self.form.tip_labels["sequence_name"].cget("text"), "Required")
+        self.assertEqual(self.form.tip_labels["sequence_name"].cget("style"), TIP_ERROR_STYLE)
+        self.assertEqual(self.form.tip_labels["start_universe"].cget("text"),
+                         "First universe: 1.2.3 (U291)")
         self.form.fps_choice.set("custom")
-        self.assertEqual(self.form.error_labels["fps"].cget("text"), "numbers only")
+        self.assertEqual(self.form.tip_labels["fps"].cget("text"), "Numbers only")
         self.assertEqual(self.form.summary_var.get(), "Check the highlighted fields")
         self.form.vars["fps_custom"].set("44")
-        self.assertEqual(self.form.error_labels["fps"].cget("text"), "")
+        self.assertEqual(self.form.tip_labels["fps"].cget("text"), "Frames per second, 1..60")
+        self.assertEqual(self.form.tip_labels["fps"].cget("style"), TIP_STYLE)
         self.form.vars["sequence_name"].set("Back")
-        self.assertEqual(self.form.error_labels["sequence_name"].cget("text"), "")
+        self.assertEqual(self.form.tip_labels["sequence_name"].cget("text"),
+                         "Latin letters, up to 40; part of the file name")
+
+    def test_output_name_and_folder_error(self) -> None:
+        self.form.vars["output_dir"].set("")
+        errors = self.form.refresh()
+        self.assertEqual(errors, {"output_dir": "choose an output folder"})
+        self.assertTrue(self.form.folder_error.grid_info())
+        self.assertEqual(self.form.folder_error.cget("text"), "Choose an output folder")
+        self.form.vars["installation_name"].set("")
+        self.form.refresh()
+        self.assertEqual(self.form.output_name_var.get(), "-")
+        self.assertEqual(self.form.tip_labels["installation_name"].cget("text"), "Required")
+        self.form.vars["output_dir"].set("D:\\shows")
+        self.form.vars["installation_name"].set("Hall")
+        self.form.refresh()
+        self.assertFalse(self.form.folder_error.grid_info())
+        self.assertEqual(self.form.output_name_var.get(), "Hall_Sequence_v1.zip")
 
     def test_name_length_limit(self) -> None:
         for key in ("installation_name", "sequence_name"):
@@ -127,6 +168,15 @@ class TestFormPanel(unittest.TestCase):
         self.assertEqual(str(self.form.entries["fps_custom"].cget("state")), "disabled")
         self.form.fps_choice.set("custom")
         self.assertEqual(str(self.form.entries["fps_custom"].cget("state")), "normal")
+
+
+class TestCapitalize(unittest.TestCase):
+    def test_capitalize(self) -> None:
+        cases = (("", ""), ("required", "Required"), ("Numbers only", "Numbers only"),
+                 ("choose an output folder", "Choose an output folder"))
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(capitalize(text), expected)
 
 
 if __name__ == "__main__":
