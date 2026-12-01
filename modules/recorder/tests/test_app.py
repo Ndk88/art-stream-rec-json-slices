@@ -164,6 +164,31 @@ class AppTests(unittest.TestCase):
         self.assertIsNone(self.app.worker)
         self.assertEqual(worker.status().state, "stopped")
 
+    def test_output_folder_is_a_file(self) -> None:
+        file_path = self.dir / "not_a_folder"
+        file_path.write_bytes(b"data")
+        self.app.form.vars["output_dir"].set(str(file_path))
+        self.assertFalse(self.app.start_server())
+        self.assertTrue(self.log()[-1].startswith("error: output folder: "))
+        self.assertIsNone(self.app.worker)
+        self.assertFalse(self.app.form.locked)
+
+    def test_missing_output_folder_is_created(self) -> None:
+        self.assertFalse(self.out.exists())
+        self.assertTrue(self.app.start_server())
+        self.assertTrue(self.out.is_dir())
+
+    def test_worker_dies(self) -> None:
+        self.assertTrue(self.app.start_server())
+        self.assertTrue(self.pump(lambda: any(l.startswith("listening on") for l in self.log())))
+        worker = self.app.worker
+        self.assertIsNotNone(worker)
+        worker.stop()
+        self.assertTrue(self.pump(lambda: self.app.worker is None, timeout=3.0))
+        self.assertIn("server stopped unexpectedly", self.log())
+        self.assertFalse(self.app.form.locked)
+        self.assertEqual(self.app.server_button.cget("text"), SERVER_START_TEXT)
+
 
 if __name__ == "__main__":
     unittest.main()

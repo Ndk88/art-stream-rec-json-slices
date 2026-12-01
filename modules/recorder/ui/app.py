@@ -18,6 +18,7 @@ from recorder.core.worker import (
     STATE_RECORDING,
     STATE_SAVING,
     Worker,
+    prepare_output_dir,
 )
 from recorder.ui.form import FormPanel
 from recorder.ui.status_view import StatusView
@@ -105,8 +106,9 @@ class RecorderApp:
     def start_server(self) -> bool:
         """Validate the form, save settings, create and start the worker.
 
-        Returns False and logs why when the form is invalid or the port
-        cannot be bound; the form stays unlocked then.
+        Returns False and logs why when the form is invalid, the output
+        folder is unusable, or the port cannot be bound; the form stays
+        unlocked then.
         """
         values = self.form.get_values()
         if self.form.refresh():
@@ -114,6 +116,11 @@ class RecorderApp:
             return False
         config = parse_form(values)
         self._save(values)
+        try:
+            prepare_output_dir(config.output_dir)
+        except OSError as exc:
+            self.status_view.log(f"error: output folder: {exc}")
+            return False
         worker = Worker(config)
         try:
             worker.start()
@@ -164,6 +171,11 @@ class RecorderApp:
     def _poll(self) -> None:
         """Poll tick: refresh from the worker, then reschedule."""
         self._poll_once()
+        if self.worker is not None and not self.worker.is_alive():
+            self.worker = None
+            self.form.set_locked(False)
+            self.status_view.log("server stopped unexpectedly")
+            self._update_buttons()
         self._poll_id = self.root.after(POLL_MS, self._poll)
 
     def _poll_once(self) -> None:

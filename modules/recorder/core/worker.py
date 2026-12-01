@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from common.protocol import ArtDmxPacket, ArtNetParseError, parse_packet
 from recorder.core.assembler import FrameAssembler, UniverseStatus
@@ -33,6 +34,7 @@ STATE_ARMED: str = "armed"
 STATE_RECORDING: str = "recording"
 STATE_SAVING: str = "saving"
 STATE_STOPPED: str = "stopped"
+WRITE_PROBE: str = ".write_test"
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +75,18 @@ def open_socket(ip: str, port: int) -> socket.socket:
         sock.close()
         raise
     return sock
+
+
+def prepare_output_dir(path: Path) -> None:
+    """Create the folder if it is missing and prove it is writable.
+
+    OSError if the path is a file, the folder cannot be created or the
+    probe file cannot be written.
+    """
+    path.mkdir(parents=True, exist_ok=True)
+    probe = path / WRITE_PROBE
+    probe.write_bytes(b"")
+    probe.unlink()
 
 
 class Worker:
@@ -142,6 +156,10 @@ class Worker:
         self._commands.put("shutdown")
         if self._thread is not None:
             self._thread.join(timeout)
+
+    def is_alive(self) -> bool:
+        """True while the worker thread is running."""
+        return self._thread is not None and self._thread.is_alive()
 
     def status(self) -> WorkerStatus:
         """Latest status snapshot."""
@@ -258,8 +276,15 @@ class Worker:
         if self._session is None or self._writer is None:
             return
         if self._session.state in (ARMED, RECORDING):
-            for frame in self._session.tick(self._clock()):
-                self._writer.add_frame(frame)
+            try:
+                for frame in self._session.tick(self._clock()):
+                    self._writer.add_frame(frame)
+            except OSError as exc:  # disk full, folder or network share gone
+                self._writer.abort()
+                self._writer = None
+                self._session.stop()
+                self._say(f"error: recording lost: {exc}")
+                return
         if self._session.state not in (ARMED, RECORDING):
             self._save(self._session, self._writer)
 

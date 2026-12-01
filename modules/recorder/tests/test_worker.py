@@ -10,6 +10,7 @@ import unittest
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 from common.format import ShowInfo, decode_part, make_layout
 from common.protocol import build_artdmx
@@ -18,8 +19,11 @@ from recorder.core.worker import (
     STATE_LISTENING,
     STATE_STOPPED,
     TEMP_PREFIX,
+    WRITE_PROBE,
     Worker,
+    prepare_output_dir,
 )
+from recorder.core.writer import PartWriter
 
 ZIP_NAME: str = "Test_Inst_Worker_Test_v1.zip"
 
@@ -229,3 +233,55 @@ class WorkerTests(unittest.TestCase):
         self.worker = None
         self.assertIn("recording aborted", w.take_messages())
         self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_disk_error_while_recording(self) -> None:
+        w = self.start(duration_frames=0)
+        self.addCleanup(w.stop)
+        w.start_record()
+        with Sender(w.address, 5.0):
+            self.assertTrue(wait_for(lambda: w.status().frames >= 3))
+            with mock.patch.object(PartWriter, "add_frame", side_effect=OSError("disk full")):
+                self.assertTrue(
+                    wait_for(
+                        lambda: self.has("error: recording lost: disk full"), timeout=3.0
+                    )
+                )
+            self.assertTrue(w.is_alive())
+            self.assertTrue(
+                wait_for(lambda: w.status().state == STATE_LISTENING, timeout=2.0)
+            )
+            self.assertFalse(any(p.name.startswith(TEMP_PREFIX) for p in self.out.iterdir()))
+            armed = sum(
+                1 for m in self.collect() if m.startswith("record armed: waiting for Art-Net")
+            )
+            w.start_record()
+            self.assertTrue(
+                wait_for(
+                    lambda: sum(
+                        1
+                        for m in self.collect()
+                        if m.startswith("record armed: waiting for Art-Net")
+                    )
+                    > armed,
+                    timeout=2.0,
+                )
+            )
+
+
+class PrepareOutputDirTests(unittest.TestCase):
+    """prepare_output_dir: creation, probe, and the wrong-path cases."""
+
+    def test_prepare_output_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target = base / "a" / "b"
+            prepare_output_dir(target)
+            self.assertTrue(target.is_dir())
+            self.assertFalse((target / WRITE_PROBE).exists())
+            prepare_output_dir(target)
+            file_path = base / "file.txt"
+            file_path.write_bytes(b"x")
+            with self.assertRaises(OSError):
+                prepare_output_dir(file_path)
+            with self.assertRaises(OSError):
+                prepare_output_dir(file_path / "sub")
