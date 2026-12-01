@@ -11,6 +11,10 @@
 | R07  | ui/form.py + tests                      | done   |
 | R08  | ui/status_view.py + tests               | done   |
 | R09  | ui/app.py + run_recorder.py + tests     | done   |
+| R10  | name length limit + file name in summary | todo  |
+| R11  | ignored universes (assembler, worker)   | todo   |
+| R12  | status panel layout                     | todo   |
+| R13  | big buttons + state indicator           | todo   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->

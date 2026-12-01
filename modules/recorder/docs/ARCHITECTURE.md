@@ -72,7 +72,7 @@ Frame model (decided):
 - Recording always starts on the first source data after "Start record"
   (the old "Start recording on first packet" checkbox is not needed).
 
-## 4. core/assembler.py (R01)
+## 4. core/assembler.py (R01; ignored universes: see 11.2)
 
 ```python
 def sequence_gap(prev: int, cur: int) -> int
@@ -318,7 +318,7 @@ On any error before step 7 the temp folder is kept (useful for debugging).
 
 `abort()`: close the open file if any, `shutil.rmtree(temp_dir, ignore_errors=True)`.
 
-## 7. core/fields.py (R04)
+## 7. core/fields.py (R04; name length + file name: see 11.1)
 
 All form values travel as `dict[str, str]` (tkinter variables as text; checkboxes "0"/"1").
 Rules decided by the user: every text field is **Latin only** (printable ASCII 32..126);
@@ -426,7 +426,7 @@ same folder, then `os.replace` it onto `path`.
 
 The app keeps `settings.json` next to `run_recorder.py`.
 
-## 9. core/worker.py (R06)
+## 9. core/worker.py (R06; WorkerStatus.ignored: see 11.2)
 
 ### 9.1 Constants and helpers
 
@@ -570,7 +570,7 @@ gc.collect()`. App tests also cancel the poll timer first, inside the same try a
 inside the worker thread, and Tcl aborts the whole process
 ("Tcl_AsyncDelete: async handler deleted by the wrong thread").
 
-### 10.1 ui/form.py (R07)
+### 10.1 ui/form.py (R07; NAME kind + summary wrap: see 11.1)
 
 ```python
 TEXT, DIGITS, IP, PATH = "text", "digits", "ip", "path"
@@ -642,7 +642,7 @@ Behaviour:
   `__init__` has finished, then store the argument. (The app's callback reads `app.form`,
   which does not exist yet while the form is being built.)
 
-### 10.2 ui/status_view.py (R08)
+### 10.2 ui/status_view.py (R08; REPLACED by 11.3)
 
 ```python
 COLUMNS = ("universe", "port", "packets", "lost", "age", "length")
@@ -678,7 +678,7 @@ class StatusView(ttk.Frame):
   MAX_LOG_LINES lines delete the oldest, scroll to the end, disable again.
 - `log_lines()`: `log_text.get("1.0", "end-1c").splitlines()`.
 
-### 10.3 ui/app.py and run_recorder.py (R09)
+### 10.3 ui/app.py and run_recorder.py (R09; buttons + indicator: see 11.4)
 
 ```python
 POLL_MS: int = 100
@@ -767,3 +767,137 @@ def main() -> int:
     return 0
 if __name__ == "__main__": sys.exit(main())
 ```
+
+## 11. Changes after the first manual test (R10, R11, R12, R13)
+
+These sections CHANGE the earlier sections they name. Where they differ, section 11 wins.
+
+### 11.1 Name length + file name in the summary (R10: fields.py, form.py)
+
+Why: the zip name uses only the first 40 characters of each name (`sanitize_name`). A longer
+name was silently cut, and two long names with the same start gave the same file -> the second
+show replaced the first. Now the name fields cannot hold more than 40 characters, and the form
+shows the exact file name before recording.
+
+fields.py (changes section 7):
+```python
+from common.format import MAX_NAME_LENGTH, Layout, ShowInfo, make_layout, zip_base_name
+NAME_KEYS: tuple[str, ...] = ("installation_name", "sequence_name")   # parts of the zip name
+
+def allow_name_input(proposed: str) -> bool
+    # Tk validatecommand for name fields: is_latin_text(proposed) and len(proposed) <= MAX_NAME_LENGTH (40)
+```
+- `validate_form`, TEXT_KEYS step: after the "required" check add
+  `elif key in NAME_KEYS and len(text) > MAX_NAME_LENGTH: errors[key] = f"max {MAX_NAME_LENGTH} characters"`
+  (so a key still gets at most one message; order: Latin -> required -> length).
+- `summary_line`: build the same line as before (`line`), then: if none of
+  `installation_name`, `sequence_name`, `sequence_version` has an error, return
+  `f"{line} | file: {zip_base_name(inst, seq, int(version))}.zip"`, else return `line` unchanged.
+  The "check the highlighted fields" case stays as it is.
+
+form.py (changes section 10.1):
+- `TEXT, NAME, DIGITS, IP, PATH = "text", "name", "digits", "ip", "path"`;
+  `FILTERS[NAME] = allow_name_input`; in SECTIONS the kind of `installation_name` and
+  `sequence_name` is NAME (all other fields unchanged).
+- `SUMMARY_WRAP: int = 440`. The summary label is kept as `self.summary_label` and created with
+  `wraplength=SUMMARY_WRAP, justify="left"`: a long file name wraps instead of making the form
+  (and the whole window) wider.
+
+### 11.2 Ignored universes (R11: assembler.py, worker.py)
+
+Why: if the form says 128 chips but the source sends 3 universes, the extra universes were
+dropped without any sign. Now they are listed in the status line.
+
+assembler.py (changes section 4):
+- private `self._ignored: set[int] = set()` created in `__init__`.
+- `on_packet`: first `if packet.opcode != OP_DMX: return False` (ArtNzs is NOT "ignored");
+  then if the port-address is not in the layout: `self._ignored.add(port_address)` and
+  `return False`. The rest is unchanged.
+- new `def ignored_ports(self) -> tuple[int, ...]`: `tuple(sorted(self._ignored))`.
+- `reset_counters()` does NOT clear `_ignored` (it describes the network since the server start).
+
+worker.py (changes section 9): `WorkerStatus` gets a LAST field with a default
+`ignored: tuple[int, ...] = ()`; `_publish_status` passes `ignored=self.assembler.ignored_ports()`.
+(The default keeps all existing `WorkerStatus(...)` calls in tests valid.)
+
+### 11.3 Status panel layout (R12: status_view.py)
+
+Replaces section 10.2. Pure functions:
+```python
+COLUMNS: tuple[str, ...] = ("universe", "packets", "lost", "age", "length")
+HEADINGS: tuple[str, ...] = ("Universe (N.S.U & Number)", "Packets", "Lost", "Last packet", "Length")
+COLUMN_WIDTHS: tuple[int, ...] = (190, 90, 70, 100, 70)
+STALE_AFTER: float = 1.0
+MAX_LOG_LINES: int = 500
+MAX_IGNORED_SHOWN: int = 4
+
+def universe_label(port_address: int) -> str
+    # f"{p >> 8}.{(p >> 4) & 0x0F}.{p & 0x0F} & {p}"   10 -> "0.0.10 & 10", 16 -> "0.1.0 & 16"
+def universe_row(u: UniverseStatus) -> tuple[str, ...]
+    # (universe_label(p), str(packets), str(lost), age, str(length))   -- 5 values, age rule unchanged
+def ignored_text(ports: tuple[int, ...]) -> str
+    # "" for (); else f" | ignored universes: {labels}" where labels = ", ".join(universe_label(p)
+    # for p in ports[:MAX_IGNORED_SHOWN]), plus f" (+{len(ports) - MAX_IGNORED_SHOWN} more)" if longer
+def status_line(s: WorkerStatus) -> str
+    # the old line + ignored_text(s.ignored)
+def progress_percent(s: WorkerStatus) -> float      # unchanged
+```
+"N.S.U" is Art-Net's Net.Sub-Net.Universe; the number after "&" is the plain universe number
+(port-address) that designers use.
+
+Widget, top to bottom (all `pack`):
+```
+StatusView (ttk.Frame)
+  progress   ttk.Progressbar(maximum=100.0)        pack(fill="x")
+  label      textvariable=line_var                 pack(fill="x")
+  paned      ttk.PanedWindow(orient="vertical")    pack(fill="both", expand=True)
+     table_box (ttk.Frame): table (Treeview) + table_scroll (vertical ttk.Scrollbar, right)
+     log_box   (ttk.Frame): log_text (tk.Text)  + log_scroll   (vertical ttk.Scrollbar, right)
+     paned.add(table_box, weight=3); paned.add(log_box, weight=1)
+```
+- Public attributes: `progress`, `line_var`, `paned`, `table`, `table_scroll`, `log_text`, `log_scroll`.
+- Every column: `table.heading(c, text=h, anchor="center")`, `table.column(c, width=w, anchor="center")`.
+- Scrollbars: `ttk.Scrollbar(box, orient="vertical", command=widget.yview)` and
+  `widget.configure(yscrollcommand=scrollbar.set)`; pack the scrollbar `side="right", fill="y"`
+  BEFORE the widget (`side="left", fill="both", expand=True`).
+- The user drags the border between the panes (built into ttk.PanedWindow).
+- `show`, `log`, `log_lines` keep their behaviour.
+- Tk returns some option values as Tcl objects, not str: compare `str(table.column(c, "anchor"))`.
+
+### 11.4 Buttons and state indicator (R13: app.py)
+
+Changes section 10.3. Constants and one pure function:
+```python
+SERVER_START_TEXT: str = "▶  Start server"    # ▶ (two spaces before the words)
+SERVER_STOP_TEXT: str = "■  Stop server"      # ■
+RECORD_START_TEXT: str = "●  Start record"    # ●
+RECORD_STOP_TEXT: str = "■  Stop record"      # ■
+BUTTON_STYLE: str = "Big.TButton"
+INDICATOR_SIZE: int = 22
+STATE_COLORS: dict[str, str] = {"stopped": "#9e9e9e", "listening": "#2e7d32",
+                                "armed": "#f9a825", "recording": "#c62828", "saving": "#1565c0"}
+def indicator_color(state: str) -> str      # STATE_COLORS.get(state, STATE_COLORS["stopped"])
+```
+Write the symbols as `\u` escapes in the source (safe for any editor encoding).
+
+In `__init__`, before the buttons:
+```
+self.button_font = tkfont.nametofont("TkDefaultFont").copy()      # keep it as an attribute!
+self.button_font.configure(size=int(self.button_font.actual("size")) + 3, weight="bold")
+ttk.Style(root).configure(BUTTON_STYLE, font=self.button_font, padding=(14, 6))
+```
+(`from tkinter import font as tkfont`. The Font object must stay referenced, otherwise Tk
+deletes the font.) Button row, left to right: server button, record button (both
+`style=BUTTON_STYLE`, texts from the constants), then
+`self.indicator = tk.Canvas(buttons, width=INDICATOR_SIZE, height=INDICATOR_SIZE,
+highlightthickness=0, background=root.cget("background"))` with one circle
+`self._dot = indicator.create_oval(2, 2, INDICATOR_SIZE - 2, INDICATOR_SIZE - 2, outline="",
+fill=indicator_color("stopped"))`, then a `ttk.Label` with `textvariable=self.state_var`
+(`tk.StringVar(root, value="stopped")`, `font=self.button_font`).
+
+`_update_buttons`: same logic as section 10.3 but with the text constants, and it ends with
+`self._show_state("stopped")` when there is no worker, else `self._show_state(state)`.
+```
+_show_state(state): indicator.itemconfigure(_dot, fill=indicator_color(state)); state_var.set(state)
+```
+Windows ttk buttons cannot be colored reliably, so the color lives in the separate circle.
