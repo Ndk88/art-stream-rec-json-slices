@@ -69,6 +69,17 @@ class TestAssembler(unittest.TestCase):
         self.assertFalse(asm.on_packet(parse_packet(bytes(raw)), 0.7))
         self.assertEqual(asm.build_frame(), bytes(20))
         self.assertEqual([item.packets for item in asm.universe_status(1.0)], [0, 0, 0])
+        self.assertEqual(asm.ignored_ports(), (4, 8))
+
+    def test_ignored_ports_sorted_unique_and_kept(self):
+        asm = self.make()
+        self.assertEqual(asm.ignored_ports(), ())
+        for port in (300, 2, 300, 9):
+            asm.on_packet(pkt(port, b"\x00" * 8), 1.0)
+        asm.on_packet(pkt(5, b"\x00" * 8), 2.0)
+        self.assertEqual(asm.ignored_ports(), (2, 9, 300))
+        asm.reset_counters()
+        self.assertEqual(asm.ignored_ports(), (2, 9, 300))
 
     def test_loss(self):
         asm = self.make()

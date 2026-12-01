@@ -47,6 +47,7 @@ class WorkerStatus:
     universes: tuple[UniverseStatus, ...]
     packets: int  # valid ArtDmx/ArtNzs packets received
     invalid: int  # datagrams that raised ArtNetParseError
+    ignored: tuple[int, ...] = ()  # port-addresses outside the layout
 
 
 def now_text() -> str:
@@ -307,6 +308,7 @@ class Worker:
             universes=tuple(self.assembler.universe_status(self._clock())),
             packets=self._packets,
             invalid=self._invalid,
+            ignored=self.assembler.ignored_ports(),
         )
         with self._lock:
             self._status = status

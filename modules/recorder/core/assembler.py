@@ -68,15 +68,19 @@ class FrameAssembler:
         }
         self._pending: set[int] = set(self._ports)
         self._stale: set[int] = set(self._ports)
+        self._ignored: set[int] = set()
         self._latest: bytes | None = None
 
     def on_packet(self, packet: ArtDmxPacket, now: float) -> bool:
         """Feed one parsed packet; return True when it completes a frame.
 
-        Packets that are not ArtDmx or whose port-address is outside the
-        layout are ignored and change nothing.
+        ArtNzs packets are ignored. ArtDmx packets whose port-address is
+        outside the layout are recorded as ignored universes.
         """
-        if packet.opcode != OP_DMX or packet.port_address not in self._tracks:
+        if packet.opcode != OP_DMX:
+            return False
+        if packet.port_address not in self._tracks:
+            self._ignored.add(packet.port_address)
             return False
         track = self._tracks[packet.port_address]
         if track.last_seen is not None:
@@ -127,6 +131,10 @@ class FrameAssembler:
     def lost_packets(self) -> int:
         """Total Art-Net sequence gaps over all universes."""
         return sum(track.lost for track in self._tracks.values())
+
+    def ignored_ports(self) -> tuple[int, ...]:
+        """Sorted port-addresses outside the layout seen since the server start."""
+        return tuple(sorted(self._ignored))
 
     def universe_status(self, now: float) -> list[UniverseStatus]:
         """Status of every layout universe in ascending port-address order."""

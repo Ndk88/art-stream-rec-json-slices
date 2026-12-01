@@ -155,11 +155,13 @@ class WorkerTests(unittest.TestCase):
                 b"Art-Net\x00" + (0x2000).to_bytes(2, "little") + b"\x00\x0e", w.address
             )
             sock.sendto(build_artdmx(0, bytes(512)), w.address)
+            sock.sendto(build_artdmx(7, bytes(512)), w.address)
         self.assertTrue(
-            wait_for(lambda: w.status().packets == 1 and w.status().invalid == 1, timeout=3.0)
+            wait_for(lambda: w.status().packets == 2 and w.status().invalid == 1, timeout=3.0)
         )
-        self.assertEqual(w.status().packets, 1)
+        self.assertEqual(w.status().packets, 2)
         self.assertEqual(w.status().invalid, 1)
+        self.assertEqual(w.status().ignored, (7,))
         self.assertEqual([u.port_address for u in w.status().universes], [0, 1])
         self.assertEqual(w.status().universes[0].packets, 1)
 
