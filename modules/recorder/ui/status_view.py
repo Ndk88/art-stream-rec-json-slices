@@ -1,4 +1,4 @@
-"""Status panel for the recorder (R08, layout R12).
+"""Status panel for the recorder (R08, layout R12, labels and log times R17).
 
 The pure functions hold all text formatting; the widget only displays their
 results. The UI never touches the worker or the assembler directly: it
@@ -6,24 +6,27 @@ receives WorkerStatus snapshots from the app.
 """
 
 import tkinter as tk
+from datetime import datetime
+from tkinter import font as tkfont
 from tkinter import ttk
 
 from recorder.core.assembler import UniverseStatus
 from recorder.core.worker import WorkerStatus
 
-COLUMNS: tuple[str, ...] = ("universe", "packets", "lost", "age", "length")
-HEADINGS: tuple[str, ...] = ("Universe (N.S.U & Number)", "Packets", "Lost",
+COLUMNS: tuple[str, ...] = ("universe", "packets", "pps", "lost", "age", "length")
+HEADINGS: tuple[str, ...] = ("Universe", "Packets", "P/Sec", "Lost",
                              "Last packet", "Length")
-COLUMN_WIDTHS: tuple[int, ...] = (190, 90, 70, 100, 70)
+COLUMN_WIDTHS: tuple[int, ...] = (150, 90, 70, 70, 100, 70)
 STALE_AFTER: float = 1.0
 MAX_LOG_LINES: int = 500
 MAX_IGNORED_SHOWN: int = 4
+LOG_COLORS: dict[str, str] = {"error": "#c62828", "success": "#2e7d32"}
 
 
 def universe_label(port_address: int) -> str:
     """Art-Net ``N.S.U`` and the plain (port-address) universe number."""
     p = port_address
-    return f"{p >> 8}.{(p >> 4) & 0x0F}.{p & 0x0F} & {p}"
+    return f"{p >> 8}.{(p >> 4) & 0x0F}.{p & 0x0F} (U{p})"
 
 
 def universe_row(u: UniverseStatus) -> tuple[str, ...]:
@@ -34,8 +37,23 @@ def universe_row(u: UniverseStatus) -> tuple[str, ...]:
         age = f"stale {u.age:.0f} s"
     else:
         age = f"{u.age * 1000:.0f} ms"
-    return (universe_label(u.port_address), str(u.packets), str(u.lost),
-            age, str(u.length))
+    return (universe_label(u.port_address), str(u.packets), f"{u.pps:.0f}",
+            str(u.lost), age, str(u.length))
+
+
+def log_stamp(t: datetime) -> str:
+    """``[HH:MM:SS:mmm]`` time stamp for a log line."""
+    return f"[{t:%H:%M:%S}:{t.microsecond // 1000:03d}]"
+
+
+def log_kind(line: str) -> str:
+    """Log colour kind of a line: ``error``, ``success`` or ``normal``."""
+    if (line.startswith("error") or line.startswith("cannot")
+            or line.endswith("unexpectedly") or line == "recording aborted"):
+        return "error"
+    if line.startswith("saved:"):
+        return "success"
+    return "normal"
 
 
 def ignored_text(ports: tuple[int, ...]) -> str:
@@ -74,7 +92,10 @@ class StatusView(ttk.Frame):
         self.progress = ttk.Progressbar(self, maximum=100.0)
         self.progress.pack(fill="x", padx=4, pady=(4, 2))
         self.line_var = tk.StringVar(self, value="stopped")
-        ttk.Label(self, textvariable=self.line_var).pack(fill="x", padx=6)
+        self.line_label = ttk.Label(self, textvariable=self.line_var)
+        self.line_label.bind("<Configure>",
+                             lambda event: self.line_label.configure(wraplength=event.width))
+        self.line_label.pack(fill="x", padx=6)
 
         self.paned = ttk.PanedWindow(self, orient="vertical")
         self.paned.pack(fill="both", expand=True, padx=4, pady=2)
@@ -91,7 +112,10 @@ class StatusView(ttk.Frame):
         self.table.pack(side="left", fill="both", expand=True)
 
         log_box = ttk.Frame(self.paned)
-        self.log_text = tk.Text(log_box, height=8, state="disabled")
+        self.log_text = tk.Text(log_box, height=8, state="disabled", wrap="none",
+                                font=tkfont.nametofont("TkDefaultFont"))
+        for kind, color in LOG_COLORS.items():
+            self.log_text.tag_configure(kind, foreground=color)
         self.log_scroll = ttk.Scrollbar(log_box, orient="vertical",
                                         command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=self.log_scroll.set)
@@ -116,9 +140,11 @@ class StatusView(ttk.Frame):
         self.progress.configure(value=progress_percent(s))
 
     def log(self, line: str) -> None:
-        """Append one log line; keep at most MAX_LOG_LINES, scroll to the end."""
+        """Append one stamped, coloured log line; keep at most MAX_LOG_LINES."""
+        kind = log_kind(line)
+        tags = () if kind == "normal" else (kind,)
         self.log_text.configure(state="normal")
-        self.log_text.insert("end", line + "\n")
+        self.log_text.insert("end", f"{log_stamp(datetime.now())} {line}\n", tags)
         lines = self.log_lines()
         extra = len(lines) - MAX_LOG_LINES
         if extra > 0:
@@ -127,5 +153,10 @@ class StatusView(ttk.Frame):
         self.log_text.configure(state="disabled")
 
     def log_lines(self) -> list[str]:
-        """All currently visible log lines, oldest first."""
+        """All currently visible log lines (with time stamps), oldest first."""
         return self.log_text.get("1.0", "end-1c").splitlines()
+
+    def messages(self) -> list[str]:
+        """The log lines without their time stamps, oldest first."""
+        return [line.split("] ", 1)[1] if line.startswith("[") else line
+                for line in self.log_lines()]

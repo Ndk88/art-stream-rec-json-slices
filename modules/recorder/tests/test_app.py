@@ -75,7 +75,7 @@ class AppTests(unittest.TestCase):
 
     def log(self) -> list[str]:
         """All lines of the app log."""
-        return self.app.status_view.log_lines()
+        return self.app.status_view.messages()
 
     def dot_color(self) -> str:
         return str(self.app.indicator.itemcget(self.app._dot, "fill"))

@@ -18,7 +18,7 @@
 | R14  | output folder check + disk errors        | done   |
 | R15  | core: tips.py, slices wording, P/Sec     | done   |
 | R16  | form: tip column, output file name       | done   |
-| R17  | status view: U labels, P/Sec, log times  | todo   |
+| R17  | status view: U labels, P/Sec, log times  | done   |
 | R18  | app: colored buttons, state log, size    | todo   |
 
 ## Notes
@@ -45,3 +45,4 @@
 2026-12-01: R14 done — worker prepare_output_dir (mkdir + .write_test probe) checked in app.start_server, OSError in _record_step aborts the recording and the worker keeps listening (new message "error: recording lost: {exc}", Worker.is_alive), app._poll resets a dead worker ("server stopped unexpectedly", form unlocked), 5 new unittest tests, full recorder suite of 99 tests all pass in ~5.7 s, 3 runs in a row.
 2026-12-01: R15 done — new core/tips.py (output_file_name, FIELD_TIPS, field_tip), "slices" wording in fields.py, per-universe packets-per-second (PPS_WINDOW, arrivals) in assembler.py, 6 new unittest tests, full recorder suite of 106 tests all pass in ~5.7 s.
 2026-12-01: R16 done — form.py per ARCHITECTURE 12.2: shared tip column (Tip.TLabel/TipError.TLabel styles, tip_labels, field_tip/capitalize), output file name row and hidden folder_error label, hint_var/error_labels removed, 4 new/updated unittest tests, full recorder suite of 109 tests all pass in ~5.9 s.
+2026-12-01: R17 done — status_view.py per ARCHITECTURE 12.3: 6-column table (universe/packets/pps/lost/age/length) with "N.S.U (U{p})" labels and a "P/Sec" column (f"{pps:.0f}"), self.line_label with a <Configure> wraplength bind, log_text with TkDefaultFont/wrap="none"/LOG_COLORS tags, log_stamp ("[HH:MM:SS:mmm]") + log_kind (error/success/normal) + StatusView.messages() (log without stamps), 4 new/updated unittest tests (test_pps_default, test_stamp, test_kind, test_log_colors), full recorder suite of 113 tests all pass in ~5.6 s.
