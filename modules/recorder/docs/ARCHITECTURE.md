@@ -759,8 +759,11 @@ can only be lost by closing the window.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # before project imports
 def main() -> int:
     root = tk.Tk()
-    RecorderApp(root, Path(__file__).resolve().parent / SETTINGS_FILE)
-    root.mainloop()
+    app = RecorderApp(root, Path(__file__).resolve().parent / SETTINGS_FILE)
+    try:
+        root.mainloop()
+    except KeyboardInterrupt:      # Ctrl+C in the terminal: same as closing the window
+        app.close()
     return 0
 if __name__ == "__main__": sys.exit(main())
 ```

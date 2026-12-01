@@ -103,7 +103,8 @@ class AppTests(unittest.TestCase):
    "check the highlighted fields", "Start server" is disabled.
 3. Choose an output folder with Browse, set Listen IP 127.0.0.1 -> "Start server" enabled.
 4. Start server -> fields grey, log "listening on 127.0.0.1:6454".
-5. In a second terminal (from the repo root):
+5. Set "Chips count" to 384 (3 universes x 128 chips) BEFORE Start server.
+   In a second terminal (from the repo root):
    `python modules/artnet_sniffer/tools/send_test.py --universes 3 --chips 128 --fps 60 --duration 30`
    -> the table shows universes 0.0.0, 0.0.1, 0.0.2 with growing packet counts.
 6. Duration 10 s: Start record -> "armed", then "recording", progress bar fills, after 10 s
@@ -111,5 +112,6 @@ class AppTests(unittest.TestCase):
 7. Duration 0: Start record, wait, Stop record -> saved. Start record without the sender running,
    then Stop record -> "error: no frames recorded", no zip, no `_recording_` folder.
 8. Copy a zip to the unpacker's incoming folder -> published.
-9. Close the window, start it again -> all fields are as you left them.
+9. Close the window, start it again -> all fields are as you left them. Ctrl+C in the
+   terminal must close the window the same way (no traceback, settings saved).
 10. Same with TouchDesigner at 60 fps instead of send_test.py: `missing` should stay 0 or near 0.

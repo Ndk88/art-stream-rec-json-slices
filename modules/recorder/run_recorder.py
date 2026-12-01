@@ -16,8 +16,11 @@ from recorder.ui.app import RecorderApp
 def main() -> int:
     """Create the Tk root, open the app and run the main loop."""
     root = tk.Tk()
-    RecorderApp(root, Path(__file__).resolve().parent / SETTINGS_FILE)
-    root.mainloop()
+    app = RecorderApp(root, Path(__file__).resolve().parent / SETTINGS_FILE)
+    try:
+        root.mainloop()
+    except KeyboardInterrupt:  # Ctrl+C in the terminal: close like the window's X button
+        app.close()
     return 0
 
 
