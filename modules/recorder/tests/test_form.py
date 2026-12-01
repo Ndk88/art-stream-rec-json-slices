@@ -5,7 +5,7 @@ import tkinter as tk
 import unittest
 
 from recorder.core.fields import DEFAULTS
-from recorder.ui.form import FormPanel
+from recorder.ui.form import FormPanel, SUMMARY_WRAP
 
 
 def good() -> dict[str, str]:
@@ -75,8 +75,11 @@ class TestFormPanel(unittest.TestCase):
 
     def test_errors_and_summary(self) -> None:
         self.assertEqual(self.form.refresh(), {})
-        self.assertEqual(self.form.summary_var.get(),
-                         "128 chips/universe | 1 universes | stride 416 | 600 frames | 1 parts")
+        self.assertEqual(
+            self.form.summary_var.get(),
+            "128 chips/universe | 1 universes | stride 416 | 600 frames | 1 parts"
+            " | file: Installation_Sequence_v1.zip",
+        )
         self.assertEqual(self.form.hint_var.get(), "0.0.0")
         self.form.vars["sequence_name"].set("")
         self.form.vars["start_universe"].set("291")
@@ -89,6 +92,23 @@ class TestFormPanel(unittest.TestCase):
         self.assertEqual(self.form.error_labels["fps"].cget("text"), "")
         self.form.vars["sequence_name"].set("Back")
         self.assertEqual(self.form.error_labels["sequence_name"].cget("text"), "")
+
+    def test_name_length_limit(self) -> None:
+        for key in ("installation_name", "sequence_name"):
+            with self.subTest(key=key):
+                entry = self.form.entries[key]
+                entry.delete("0", "end")
+                entry.insert("end", "x" * 40)
+                entry.insert("end", "y")
+                self.assertEqual(entry.get(), "x" * 40)
+        chips = self.form.entries["chips_tag"]
+        chips.insert("end", "z" * 50)
+        self.assertEqual(len(chips.get()), 4 + 50)
+
+    def test_summary_wraps(self) -> None:
+        self.assertEqual(
+            int(str(self.form.summary_label.cget("wraplength"))), SUMMARY_WRAP
+        )
 
     def test_on_change(self) -> None:
         before = self.calls

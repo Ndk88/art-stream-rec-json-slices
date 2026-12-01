@@ -12,19 +12,21 @@ from recorder.core.fields import (
     DEFAULTS,
     allow_digits_input,
     allow_ip_input,
+    allow_name_input,
     allow_text_input,
     summary_line,
     universe_hint,
     validate_form,
 )
 
-TEXT, DIGITS, IP, PATH = "text", "digits", "ip", "path"
+TEXT, NAME, DIGITS, IP, PATH = "text", "name", "digits", "ip", "path"
 FPS_PRESETS: tuple[str, ...] = ("30", "60")
 FPS_CUSTOM: str = "custom"
 ERROR_COLOR: str = "#c62828"
+SUMMARY_WRAP: int = 440
 SECTIONS = (                       # (title, ((key, label, kind), ...)), in this order
-    ("Show", (("installation_name", "Installation name", TEXT), ("chips_tag", "Chips tag", TEXT),
-              ("chips", "Chips count", DIGITS), ("sequence_name", "Sequence name", TEXT),
+    ("Show", (("installation_name", "Installation name", NAME), ("chips_tag", "Chips tag", TEXT),
+              ("chips", "Chips count", DIGITS), ("sequence_name", "Sequence name", NAME),
               ("sequence_version", "Sequence version", DIGITS),
               ("duration_s", "Duration, s (0 = manual stop)", DIGITS),
               ("part_seconds", "Part length, s", DIGITS), ("developer_notes", "Developer notes", TEXT))),
@@ -34,7 +36,8 @@ SECTIONS = (                       # (title, ((key, label, kind), ...)), in this
     ("Network", (("ip", "Listen IP", IP), ("port", "UDP port", DIGITS))),
 )
 FILTERS: dict[str, Callable[[str], bool]] = {
-    TEXT: allow_text_input, DIGITS: allow_digits_input, IP: allow_ip_input,
+    TEXT: allow_text_input, NAME: allow_name_input, DIGITS: allow_digits_input,
+    IP: allow_ip_input,
 }
 
 
@@ -81,7 +84,9 @@ class FormPanel(ttk.Frame):
                 self._build_network(block, fields)
         self._build_post_processing()
         self._build_output_folder()
-        ttk.Label(self, textvariable=self.summary_var).pack(fill="x", padx=6, pady=(4, 2))
+        self.summary_label = ttk.Label(self, textvariable=self.summary_var,
+                                       wraplength=SUMMARY_WRAP, justify="left")
+        self.summary_label.pack(fill="x", padx=6, pady=(4, 2))
 
     def _field_row(self, block: ttk.LabelFrame, row: int, key: str, label: str, kind: str) -> None:
         """One row: label, filtered entry, error label."""

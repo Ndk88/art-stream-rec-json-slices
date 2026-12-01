@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from common.format import Layout, ShowInfo, make_layout
+from common.format import MAX_NAME_LENGTH, Layout, ShowInfo, make_layout, zip_base_name
 
 # --- constants -------------------------------------------------------------
 
@@ -37,6 +37,7 @@ DEFAULTS: dict[str, str] = {
 }
 REQUIRED_TEXT_KEYS: tuple[str, ...] = ("installation_name", "chips_tag", "sequence_name")
 TEXT_KEYS: tuple[str, ...] = REQUIRED_TEXT_KEYS + ("developer_notes",)
+NAME_KEYS: tuple[str, ...] = ("installation_name", "sequence_name")   # parts of the zip name
 INT_RANGES: dict[str, tuple[int, int]] = {
     "chips": (1, 100000),
     "sequence_version": (1, 9999),
@@ -84,6 +85,11 @@ def is_latin_text(text: str) -> bool:
 def allow_text_input(proposed: str) -> bool:
     """Tk validatecommand for text fields: Latin only."""
     return is_latin_text(proposed)
+
+
+def allow_name_input(proposed: str) -> bool:
+    """Tk validatecommand for name fields: Latin only, at most MAX_NAME_LENGTH chars."""
+    return is_latin_text(proposed) and len(proposed) <= MAX_NAME_LENGTH
 
 
 def allow_digits_input(proposed: str) -> bool:
@@ -138,6 +144,8 @@ def validate_form(values: Mapping[str, str]) -> dict[str, str]:
             errors[key] = "Latin letters only"
         elif key in REQUIRED_TEXT_KEYS and not text.strip():
             errors[key] = "required"
+        elif key in NAME_KEYS and len(text) > MAX_NAME_LENGTH:
+            errors[key] = f"max {MAX_NAME_LENGTH} characters"
 
     for key, (low, high) in INT_RANGES.items():
         text = values.get(key, "")
@@ -232,7 +240,17 @@ def summary_line(values: Mapping[str, str]) -> str:
     )
     duration_s = int(values["duration_s"])
     if duration_s == 0:
-        return f"{head} | manual stop | {per_part} frames per part"
-    frames = duration_s * fps
-    return f"{head} | {frames} frames | {math.ceil(frames / per_part)} parts"
+        line = f"{head} | manual stop | {per_part} frames per part"
+    else:
+        frames = duration_s * fps
+        line = f"{head} | {frames} frames | {math.ceil(frames / per_part)} parts"
+    name_keys = ("installation_name", "sequence_name", "sequence_version")
+    if not any(key in errors for key in name_keys):
+        base = zip_base_name(
+            values["installation_name"],
+            values["sequence_name"],
+            int(values["sequence_version"]),
+        )
+        return f"{line} | file: {base}.zip"
+    return line
 

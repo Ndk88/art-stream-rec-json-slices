@@ -11,7 +11,7 @@
 | R07  | ui/form.py + tests                      | done   |
 | R08  | ui/status_view.py + tests               | done   |
 | R09  | ui/app.py + run_recorder.py + tests     | done   |
-| R10  | name length limit + file name in summary | todo  |
+| R10  | name length limit + file name in summary | done   |
 | R11  | ignored universes (assembler, worker)   | todo   |
 | R12  | status panel layout                     | todo   |
 | R13  | big buttons + state indicator           | todo   |
@@ -31,3 +31,4 @@
 2026-12-01 Review fix (reviewer): app.py layout per ARCHITECTURE 10.3 (status view in the right column, buttons in a row); R09 task/ARCHITECTURE updated with the approved tearDown after_cancel and the record-flow predicate.
 2026-12-01 Review fix (reviewer): run_recorder.py handles Ctrl+C like closing the window; manual check step 5 sets chips 384.
 2026-12-01 Review change (user request): writer names parts seq_slice_NNNN.json from 0; tests updated.
+2026-12-01: R10 done — name fields capped at MAX_NAME_LENGTH (allow_name_input + validate_form check) and summary line ends with the file name from zip_base_name; summary label wraps at SUMMARY_WRAP, 4 new/updated unittest tests, full recorder suite of 87 tests all pass in ~4.7 s, 3 runs in a row.
