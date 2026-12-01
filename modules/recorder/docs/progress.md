@@ -10,7 +10,7 @@
 | R06  | core/worker.py + tests                  | done   |
 | R07  | ui/form.py + tests                      | done   |
 | R08  | ui/status_view.py + tests               | done   |
-| R09  | ui/app.py + run_recorder.py + tests     | todo   |
+| R09  | ui/app.py + run_recorder.py + tests     | done   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
@@ -23,3 +23,4 @@
 2026-12-01: R06 done — worker.py (threaded UDP loop, command queue, 10 Hz status, start/stop/shutdown, temp cleanup) per ARCHITECTURE section 9, 8 new unittest tests with real UDP on 127.0.0.1:port 0, full recorder suite of 61 tests all pass in ~2.2 s.
 2026-12-01: R07 done — ui/form.py FormPanel (ARCHITECTURE section 10.1: sections, typing filters, errors, summary, lock) + ui/__init__.py, 7 new unittest tests with hidden Tk windows, full recorder suite of 68 tests all pass in ~2.5 s.
 2026-12-01: R08 done — ui/status_view.py (pure universe_row/status_line/progress_percent + StatusView widget: tree table, status line, progressbar, capped log) per ARCHITECTURE section 10.2, 9 new unittest tests, full recorder suite of 77 tests all pass in ~2.9 s.
+2026-12-01: R09 done — ui/app.py RecorderApp (form + button row + StatusView layout, 100 ms polling, close saves settings) and run_recorder.py per ARCHITECTURE section 10.3; record-flow test race fixed by requiring the server button to be normal before treating saving as finished; approved deviation: root.after_cancel(app._poll_id) in test tearDown (inside the try) to drop the benign Tcl "after" warning from the mandated destroy, 6 new unittest tests, full recorder suite of 83 tests all pass in ~4.5 s, 3 runs in a row.
