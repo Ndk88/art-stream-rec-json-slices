@@ -21,6 +21,7 @@ modules/recorder/
     session.py             R02  frame clock, recording states, skip, duration, counters
     writer.py              R03  parts to disk, meta.json, zip
     fields.py              R04  form field rules: input filters, validation, RecordConfig
+    tips.py                R15  tip texts next to the inputs, output file name
     settings.py            R05  settings.json load/save
     worker.py              R06  background thread: UDP receive, session, writer, status
   ui/                      tkinter only, thin
@@ -39,7 +40,7 @@ shadow the package on import. `run_recorder.py` puts `modules/` at the front of 
 `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`.
 
 Dependency direction: `common` <- `core.assembler` <- `core.session` <- `core.writer`;
-`common` <- `core.fields` <- `core.settings`; `core.*` <- `core.worker` <- `ui.*` <- `run_recorder.py`.
+`common` <- `core.fields` <- `core.settings`; `core.fields` <- `core.tips`; `core.*` <- `core.worker` <- `ui.*` <- `run_recorder.py`.
 
 ## 3. Data flow
 
@@ -72,7 +73,7 @@ Frame model (decided):
 - Recording always starts on the first source data after "Start record"
   (the old "Start recording on first packet" checkbox is not needed).
 
-## 4. core/assembler.py (R01; ignored universes: see 11.2)
+## 4. core/assembler.py (R01; ignored universes: see 11.2; P/Sec: see 12.1)
 
 ```python
 def sequence_gap(prev: int, cur: int) -> int
@@ -318,7 +319,7 @@ On any error before step 7 the temp folder is kept (useful for debugging).
 
 `abort()`: close the open file if any, `shutil.rmtree(temp_dir, ignore_errors=True)`.
 
-## 7. core/fields.py (R04; name length + file name: see 11.1)
+## 7. core/fields.py (R04; name length: see 11.1; slices wording, tips.py: see 12.1)
 
 All form values travel as `dict[str, str]` (tkinter variables as text; checkboxes "0"/"1").
 Rules decided by the user: every text field is **Latin only** (printable ASCII 32..126);
@@ -570,7 +571,7 @@ gc.collect()`. App tests also cancel the poll timer first, inside the same try a
 inside the worker thread, and Tcl aborts the whole process
 ("Tcl_AsyncDelete: async handler deleted by the wrong thread").
 
-### 10.1 ui/form.py (R07; NAME kind + summary wrap: see 11.1)
+### 10.1 ui/form.py (R07; NAME kind: see 11.1; layout REPLACED by 12.2)
 
 ```python
 TEXT, DIGITS, IP, PATH = "text", "digits", "ip", "path"
@@ -642,7 +643,7 @@ Behaviour:
   `__init__` has finished, then store the argument. (The app's callback reads `app.form`,
   which does not exist yet while the form is being built.)
 
-### 10.2 ui/status_view.py (R08; REPLACED by 11.3)
+### 10.2 ui/status_view.py (R08; REPLACED by 11.3 and 12.3)
 
 ```python
 COLUMNS = ("universe", "port", "packets", "lost", "age", "length")
@@ -678,7 +679,7 @@ class StatusView(ttk.Frame):
   MAX_LOG_LINES lines delete the oldest, scroll to the end, disable again.
 - `log_lines()`: `log_text.get("1.0", "end-1c").splitlines()`.
 
-### 10.3 ui/app.py and run_recorder.py (R09; buttons + indicator: see 11.4)
+### 10.3 ui/app.py and run_recorder.py (R09; buttons: see 12.4)
 
 ```python
 POLL_MS: int = 100
@@ -820,7 +821,7 @@ worker.py (changes section 9): `WorkerStatus` gets a LAST field with a default
 `ignored: tuple[int, ...] = ()`; `_publish_status` passes `ignored=self.assembler.ignored_ports()`.
 (The default keeps all existing `WorkerStatus(...)` calls in tests valid.)
 
-### 11.3 Status panel layout (R12: status_view.py)
+### 11.3 Status panel layout (R12: status_view.py; changed by 12.3)
 
 Replaces section 10.2. Pure functions:
 ```python
@@ -864,7 +865,7 @@ StatusView (ttk.Frame)
 - `show`, `log`, `log_lines` keep their behaviour.
 - Tk returns some option values as Tcl objects, not str: compare `str(table.column(c, "anchor"))`.
 
-### 11.4 Buttons and state indicator (R13: app.py)
+### 11.4 Buttons and state indicator (R13: app.py; REPLACED by 12.4)
 
 Changes section 10.3. Constants and one pure function:
 ```python
@@ -943,3 +944,283 @@ app.py:
   `self.worker = None; form.set_locked(False); status_view.log("server stopped unexpectedly");
   _update_buttons()`. (`stop_server` sets `worker = None` itself, so a normal stop never
   reaches this branch.)
+
+## 12. UI rework after the second review (R15 - R18)
+
+These sections CHANGE the earlier sections they name. Where they differ, section 12 wins
+(also over section 11). The user approved this look from screenshots of a reference build.
+
+Summary of the visible changes:
+- every input has a grey tip field on its right; all tip fields form one vertical column;
+  a field error replaces the tip and is shown in red;
+- labels "Duration (sec.)", "Slice Size (sec.)", "Start universe", "Chips per universe";
+- "Output file name" row under the folder path; the summary line no longer shows the file;
+- buttons without symbols, colored: green = can start, red = running (press to stop),
+  grey = not available; no indicator dot and no state word;
+- state changes, errors and saves go to the log; every log line starts with "[HH:MM:SS:mmm] ";
+  errors red, "saved:" green, everything else black; the log uses the normal UI font;
+- table: universes shown as "0.0.1 (U1)", new column "P/Sec" (packets per second);
+- the window opens at 1600x950 (smaller on a smaller screen).
+
+### 12.1 Core: slices wording, tips, packets per second (R15)
+
+fields.py (changes sections 7 and 11.1):
+- import line becomes `from common.format import MAX_NAME_LENGTH, Layout, ShowInfo, make_layout`
+  (`zip_base_name` moves to tips.py).
+- `validate_form`: the too-many-parts message becomes `"more than 9999 slices"`.
+- `summary_line`: the file name part (`" | file: ..."`) is REMOVED, "part" becomes "slice",
+  the error text starts with a capital letter:
+```
+errors in layout/fps/duration/part keys -> "Check the highlighted fields"
+duration_s == 0 -> f"{head} | manual stop | {per_slice} frames per slice"
+else            -> f"{head} | {frames} frames | {math.ceil(frames / per_slice)} slices"
+                   (per_slice = part_seconds * fps; head unchanged)
+```
+
+NEW file `core/tips.py` (pure functions, no tkinter):
+```python
+from collections.abc import Mapping
+from common.format import max_chips_per_universe, zip_base_name
+from recorder.core.fields import NAME_KEYS, universe_hint, validate_form
+
+def output_file_name(values: Mapping[str, str]) -> str
+    # "" if validate_form(values) has an error for installation_name, sequence_name or
+    # sequence_version; else f"{zip_base_name(inst, seq, int(version))}.zip".
+    # Errors of other fields do not matter.
+
+FIELD_TIPS: dict[str, str] = {          # exactly these 15 keys and texts
+    "installation_name": "Latin letters, up to 40; part of the file name",
+    "chips_tag": "Latin letters",
+    "chips": "Total chips of the installation",
+    "sequence_name": "Latin letters, up to 40; part of the file name",
+    "sequence_version": "1..9999; part of the file name",
+    "duration_s": "0 = manual stop",
+    "part_seconds": "Seconds of animation per slice file",
+    "developer_notes": "Optional, Latin letters",
+    "fps": "Frames per second, 1..60",
+    "start_universe": "First universe",
+    "start_channel": "1..509, the same in every universe",
+    "chips_per_universe": "0 = auto",
+    "ip": "0.0.0.0 = all network cards",
+    "port": "Art-Net uses 6454",
+    "skip_frames": "Frames dropped at the start",
+}
+
+def field_tip(key: str, values: Mapping[str, str]) -> str
+    # tip = FIELD_TIPS.get(key, "")   ("output_dir" has no tip -> "")
+    # key "start_universe": if universe_hint(text) is not "" ->
+    #     f"{tip}: {universe_hint(text)} (U{int(text)})"      "1" -> "First universe: 0.0.1 (U1)"
+    # key "chips_per_universe" and its value is exactly "0" and start_channel is ASCII digits
+    #     with 1 <= int <= 509 -> f"0 = auto (now {max_chips_per_universe(int(start_channel))})"
+    #     ("0", channel "1" -> "0 = auto (now 128)"; channel "300" -> "(now 53)")
+    # otherwise -> tip
+```
+(ASCII digits check: `text.isascii() and text.isdigit()`.)
+
+assembler.py (changes section 4): packets per second per universe over the last second.
+```python
+from collections import deque
+from dataclasses import dataclass, field
+PPS_WINDOW: float = 1.0
+
+def _prune(arrivals: deque[float], now: float) -> None
+    # while arrivals and arrivals[0] <= now - PPS_WINDOW: arrivals.popleft()
+
+UniverseTrack:  new LAST field  arrivals: deque[float] = field(default_factory=deque)
+UniverseStatus: new LAST field  pps: float = 0.0     # the default keeps old calls valid
+```
+- `on_packet`, where `packets += 1` is done: also `track.arrivals.append(now)` and
+  `_prune(track.arrivals, now)`.
+- `universe_status(now)`: per universe `_prune(track.arrivals, now)`,
+  `pps = len(track.arrivals) / PPS_WINDOW`, passed as the last argument.
+- `reset_counters()` does not need to touch `arrivals`.
+
+### 12.2 Form (R16: form.py) — replaces the layout part of 10.1 and 11.1
+
+Constants (the others stay):
+```python
+from tkinter import font as tkfont
+from recorder.core.tips import field_tip, output_file_name     # universe_hint no longer imported
+LABEL_WIDTH: int = 20          # characters
+ENTRY_WIDTH: int = 32          # characters
+TIP_WIDTH: int = 44            # characters
+SUMMARY_WRAP: int = 700        # px (was 440)
+TIP_STYLE: str = "Tip.TLabel"
+TIP_ERROR_STYLE: str = "TipError.TLabel"
+TIP_BACKGROUND: str = "#e6e8ef"
+TIP_COLOR: str = "#455a64"
+ERROR_COLOR: str = "#c62828"
+```
+SECTIONS labels change: `("duration_s", "Duration (sec.)", DIGITS)`,
+`("part_seconds", "Slice Size (sec.)", DIGITS)`, `("start_universe", "Start universe", DIGITS)`,
+`("chips_per_universe", "Chips per universe", DIGITS)`. Everything else in SECTIONS is unchanged.
+
+```python
+def capitalize(text: str) -> str      # text[:1].upper() + text[1:]   ("" -> "")
+```
+
+Public attributes, changes: `error_labels` -> `tip_labels: dict[str, ttk.Label]` (exactly the
+15 FIELD_TIPS keys); `hint_var` REMOVED; new `output_name_var: tk.StringVar`; new
+`folder_error: ttk.Label`. `vars`, `entries`, `summary_var`, `summary_label`, `fps_choice`,
+`locked`, `on_change` and all methods keep their meaning.
+
+In `__init__`, first thing after `super().__init__(master)`:
+```
+style = ttk.Style(self)
+style.configure(TIP_STYLE, background=TIP_BACKGROUND, foreground=TIP_COLOR, padding=(6, 1))
+style.configure(TIP_ERROR_STYLE, background=TIP_BACKGROUND, foreground=ERROR_COLOR, padding=(6, 1))
+```
+
+Every block uses `grid` with three columns: 0 = label, 1 = input, 2 = tip. Small helpers:
+```
+_block(title) -> ttk.LabelFrame:
+    block = ttk.LabelFrame(self, text=title, padding=(6, 2)); block.pack(fill="x", padx=4, pady=2)
+    block.columnconfigure(0, minsize=tkfont.nametofont("TkDefaultFont").measure("0" * LABEL_WIDTH))
+    return block              # the minsize makes column 0 equally wide in EVERY block
+_label(block, row, text):   ttk.Label(block, text=text, width=LABEL_WIDTH).grid(row=row, column=0, sticky="w")
+_tip(block, row, key):      tip = ttk.Label(block, style=TIP_STYLE, width=TIP_WIDTH, anchor="w")
+                            tip.grid(row=row, column=2, sticky="we", padx=(8, 0), pady=1)
+                            tip_labels[key] = tip
+_check(block, row, key, text):
+                            ttk.Checkbutton(block, text=text, variable=vars[key], onvalue="1",
+                            offvalue="0").grid(row=row, column=0, columnspan=2, sticky="w");
+                            append it to _checkboxes
+```
+Layout, top to bottom:
+1. SECTIONS blocks ("Show", "Input mapping", "Network"): for each field row:
+   `_label`, then `ttk.Entry(block, textvariable=vars[key], width=ENTRY_WIDTH)` with its filter,
+   `grid(row=row, column=1, sticky="we", pady=1)`, stored in `entries`, then `_tip(block, row, key)`.
+   - "Show" adds the FPS row after the fields: `_label(block, row, "FPS")`;
+     `box = ttk.Frame(block)`, `box.grid(row=row, column=1, sticky="we")`; in the box the
+     radiobuttons with `text=choice.capitalize()` ("30", "60", "Custom"; the VALUES stay
+     "30", "60", "custom") packed `side="left", padx=(0, 6)`, then the `fps_custom` entry
+     (digits filter) packed `side="left", fill="x", expand=True` so it reaches the tip column;
+     then `_tip(block, row, "fps")`.
+   - "Network" adds `_check(block, len(fields), "wait_complete", "Wait for complete source frames")`.
+   - "Input mapping" has NO extra hint label any more (the hint is inside the tip).
+2. "Post-processing": `_check(block, 0, "skip_enabled", "Skip first frames")`, then that checkbox
+   gets `grid_configure(columnspan=1)`; entry `skip_frames` (digits, width ENTRY_WIDTH) at
+   row 0 column 1 `sticky="we"`; `_tip(block, 0, "skip_frames")`; row 1: the disabled
+   "Loop blend (in development)" checkbox, `column=0, columnspan=2, sticky="w"`.
+3. "Output folder":
+   - row 0: `_label(block, 0, "Folder")`; entry `output_dir` (NO filter, width ENTRY_WIDTH)
+     column 1 `sticky="we"`; button "Browse..." column 2 `sticky="w", padx=(8, 0)`;
+   - row 1: `_label(block, 1, "Output file name")`; `ttk.Label(block, textvariable=output_name_var)`
+     at column 1, `columnspan=2, sticky="w"`;
+   - row 2: `folder_error = ttk.Label(block, style=TIP_ERROR_STYLE, anchor="w")` at column 1,
+     `columnspan=2, sticky="we"`, then immediately `folder_error.grid_remove()` (hidden; it
+     appears only while the folder has an error). There is NO tip for the folder.
+4. `summary_label` (`textvariable=summary_var, wraplength=SUMMARY_WRAP, justify="left"`), as before.
+
+`refresh()` (replaces 10.1):
+```
+values = get_values(); errors = validate_form(values)
+for key, label in tip_labels.items():
+    if key in errors: label.configure(text=capitalize(errors[key]), style=TIP_ERROR_STYLE)
+    else:             label.configure(text=field_tip(key, values), style=TIP_STYLE)
+if "output_dir" in errors: folder_error.configure(text=capitalize(errors["output_dir"])); folder_error.grid()
+else:                      folder_error.grid_remove()
+output_name_var.set(output_file_name(values) or "-")
+summary_var.set(summary_line(values))
+return errors
+```
+`grid_remove()` hides a widget but remembers its grid options; `grid()` without arguments
+shows it again at the same place. `widget.grid_info()` is `{}` while it is hidden.
+
+### 12.3 Status panel (R17: status_view.py) — changes 11.3
+
+```python
+from datetime import datetime
+from tkinter import font as tkfont
+COLUMNS: tuple[str, ...] = ("universe", "packets", "pps", "lost", "age", "length")
+HEADINGS: tuple[str, ...] = ("Universe", "Packets", "P/Sec", "Lost", "Last packet", "Length")
+COLUMN_WIDTHS: tuple[int, ...] = (150, 90, 70, 70, 100, 70)
+LOG_COLORS: dict[str, str] = {"error": "#c62828", "success": "#2e7d32"}   # "normal": default color
+
+def universe_label(port_address: int) -> str
+    # f"{p >> 8}.{(p >> 4) & 0x0F}.{p & 0x0F} (U{p})"     1 -> "0.0.1 (U1)", 16 -> "0.1.0 (U16)"
+def universe_row(u: UniverseStatus) -> tuple[str, ...]
+    # (universe_label(p), str(packets), f"{u.pps:.0f}", str(lost), age, str(length))  -- 6 values
+def log_stamp(t: datetime) -> str
+    # f"[{t:%H:%M:%S}:{t.microsecond // 1000:03d}]"   -> "[14:03:07:042]"
+def log_kind(line: str) -> str
+    # "error"   if line starts with "error" or "cannot", or ends with "unexpectedly",
+    #           or line == "recording aborted"
+    # "success" if line starts with "saved:"
+    # "normal"  otherwise
+```
+`ignored_text` and `status_line` are unchanged (they use `universe_label`, so they show the
+new "(U7)" form automatically).
+
+Widget changes:
+- the line label is kept as `self.line_label`; bind
+  `line_label.bind("<Configure>", lambda event: line_label.configure(wraplength=event.width))`
+  so a long status line wraps instead of making the window wider.
+- `log_text = tk.Text(log_box, height=8, state="disabled", wrap="none",
+  font=tkfont.nametofont("TkDefaultFont"))`; for each `kind, color` in LOG_COLORS:
+  `log_text.tag_configure(kind, foreground=color)`.
+- `log(line)`: `kind = log_kind(line)`, `tags = () if kind == "normal" else (kind,)`, insert
+  `f"{log_stamp(datetime.now())} {line}\n"` with `tags`; the rest (MAX_LOG_LINES, scroll,
+  disabled) unchanged.
+- `log_lines()` unchanged (lines WITH the time stamp).
+- NEW `messages(self) -> list[str]`: the log lines WITHOUT the stamp:
+  `[line.split("] ", 1)[1] if line.startswith("[") else line for line in self.log_lines()]`.
+  Tests and checks compare `messages()`.
+
+### 12.4 Window and buttons (R18: app.py) — replaces 11.4
+
+REMOVE: `BUTTON_STYLE`, `INDICATOR_SIZE`, `STATE_COLORS`, `indicator_color`, the Canvas
+(`indicator`, `_dot`), `state_var` and its label, `_show_state`, the `ttk.Style` button setup,
+the `\u` symbols. Keep `button_font` (bold, size + 3, kept as an attribute).
+
+```python
+SERVER_START_TEXT: str = "Start server"
+SERVER_STOP_TEXT: str = "Stop server"
+RECORD_START_TEXT: str = "Start record"
+RECORD_STOP_TEXT: str = "Stop record"
+READY, STOP, LOCKED = "ready", "stop", "locked"
+BUTTON_COLORS: dict[str, tuple[str, str]] = {   # kind -> (background, background under the mouse)
+    READY: ("#2e7d32", "#388e3c"),    # green: can be started
+    STOP: ("#c62828", "#d32f2f"),     # red: running, press to stop
+    LOCKED: ("#9e9e9e", "#9e9e9e"),   # grey: not available now
+}
+BUTTON_WIDTH: int = 14                 # characters
+WINDOW_SIZE: tuple[int, int] = (1600, 950)
+
+def initial_geometry(screen_width: int, screen_height: int) -> str
+    # f"{min(WINDOW_SIZE[0], screen_width - 80)}x{min(WINDOW_SIZE[1], screen_height - 120)}"
+```
+Buttons are CLASSIC `tk.Button`, not ttk: ttk buttons cannot be colored on Windows.
+```
+_make_button(parent, text, command) -> tk.Button:
+    tk.Button(parent, text=text, command=command, font=self.button_font, width=BUTTON_WIDTH,
+              foreground="white", disabledforeground="#eeeeee", relief="flat", padx=10, pady=6)
+_paint(button, text, kind):
+    background, active = BUTTON_COLORS[kind]
+    button.configure(text=text, background=background, activebackground=active,
+                     activeforeground="white", state="disabled" if kind == LOCKED else "normal")
+```
+Button row: server button `pack(side="left", padx=(0, 8))`, record button `pack(side="left")`.
+Nothing else in the row. `self._last_state = "stopped"` is set before `StatusView` is created.
+At the end of the window setup (after `root.title`):
+`root.geometry(initial_geometry(root.winfo_screenwidth(), root.winfo_screenheight()))`.
+
+`_update_buttons(state=None)` (same decisions as 10.3, now as colors):
+```
+if worker is None:
+    _paint(server_button, SERVER_START_TEXT, READY if not validate_form(form.get_values()) else LOCKED)
+    _paint(record_button, RECORD_START_TEXT, LOCKED)
+    _log_state("stopped"); return
+state = state if state is not None else worker.status().state
+_paint(server_button, SERVER_STOP_TEXT, LOCKED if state in BUSY_STATES else STOP)
+if state in RECORDING_STATES: _paint(record_button, RECORD_STOP_TEXT, STOP)
+else: _paint(record_button, RECORD_START_TEXT, LOCKED if state == STATE_SAVING else READY)
+_log_state(state)
+
+_log_state(state):
+    if state != self._last_state: self._last_state = state; status_view.log(f"state: {state}")
+```
+(`BUSY_STATES = (STATE_ARMED, STATE_RECORDING, STATE_SAVING)`,
+`RECORDING_STATES = (STATE_ARMED, STATE_RECORDING)`.) The log therefore shows
+"state: listening", "state: armed", "state: recording", "state: saving", ... once per change;
+the very first "stopped" is not logged.

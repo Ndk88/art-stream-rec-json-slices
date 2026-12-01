@@ -16,6 +16,10 @@
 | R12  | status panel layout                      | done   |
 | R13  | big buttons + state indicator            | done   |
 | R14  | output folder check + disk errors        | done   |
+| R15  | core: tips.py, slices wording, P/Sec     | todo   |
+| R16  | form: tip column, output file name       | todo   |
+| R17  | status view: U labels, P/Sec, log times  | todo   |
+| R18  | app: colored buttons, state log, size    | todo   |
 
 ## Notes
 
