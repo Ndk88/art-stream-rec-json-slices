@@ -13,7 +13,7 @@
 | R09  | ui/app.py + run_recorder.py + tests     | done   |
 | R10  | name length limit + file name in summary | done   |
 | R11  | ignored universes (assembler, worker)   | done   |
-| R12  | status panel layout                     | todo   |
+| R12  | status panel layout                     | done   |
 | R13  | big buttons + state indicator           | todo   |
 
 ## Notes
@@ -33,3 +33,4 @@
 2026-12-01 Review change (user request): writer names parts seq_slice_NNNN.json from 0; tests updated.
 2026-12-01: R10 done — name fields capped at MAX_NAME_LENGTH (allow_name_input + validate_form check) and summary line ends with the file name from zip_base_name; summary label wraps at SUMMARY_WRAP, 4 new/updated unittest tests, full recorder suite of 87 tests all pass in ~4.7 s, 3 runs in a row.
 2026-12-01: R11 done — FrameAssembler.ignored_ports() (ArtDmx ports outside the layout, kept across reset_counters) and WorkerStatus.ignored per ARCHITECTURE 11.2, 2 new/updated unittest tests, full recorder suite of 88 tests all pass in ~6.4 s, 3 runs in a row.
+2026-12-01: R12 done — status_view per ARCHITECTURE 11.3: 5-column table (universe/packets/lost/age/length) with N.S.U & Number labels, progress bar on top, status line, pannable table + log each with a vertical scrollbar, ignored-universes suffix on the status line, 4 new/updated unittest tests, full recorder suite of 92 tests all pass in ~4.7 s, 3 runs in a row.

@@ -1,8 +1,8 @@
-"""Status panel for the recorder (R08).
+"""Status panel for the recorder (R08, layout R12).
 
-The three module functions are pure and hold all text formatting; the
-widget only displays their results. The UI never touches the worker or
-the assembler directly: it receives WorkerStatus snapshots from the app.
+The pure functions hold all text formatting; the widget only displays their
+results. The UI never touches the worker or the assembler directly: it
+receives WorkerStatus snapshots from the app.
 """
 
 import tkinter as tk
@@ -11,10 +11,19 @@ from tkinter import ttk
 from recorder.core.assembler import UniverseStatus
 from recorder.core.worker import WorkerStatus
 
-COLUMNS = ("universe", "port", "packets", "lost", "age", "length")
-HEADINGS = ("Universe", "Port", "Packets", "Lost", "Last packet", "Length")
+COLUMNS: tuple[str, ...] = ("universe", "packets", "lost", "age", "length")
+HEADINGS: tuple[str, ...] = ("Universe (N.S.U & Number)", "Packets", "Lost",
+                             "Last packet", "Length")
+COLUMN_WIDTHS: tuple[int, ...] = (190, 90, 70, 100, 70)
 STALE_AFTER: float = 1.0
 MAX_LOG_LINES: int = 500
+MAX_IGNORED_SHOWN: int = 4
+
+
+def universe_label(port_address: int) -> str:
+    """Art-Net ``N.S.U`` and the plain (port-address) universe number."""
+    p = port_address
+    return f"{p >> 8}.{(p >> 4) & 0x0F}.{p & 0x0F} & {p}"
 
 
 def universe_row(u: UniverseStatus) -> tuple[str, ...]:
@@ -25,9 +34,18 @@ def universe_row(u: UniverseStatus) -> tuple[str, ...]:
         age = f"stale {u.age:.0f} s"
     else:
         age = f"{u.age * 1000:.0f} ms"
-    p = u.port_address
-    return (f"{p >> 8}.{(p >> 4) & 0x0F}.{p & 0x0F}", str(p), str(u.packets),
-            str(u.lost), age, str(u.length))
+    return (universe_label(u.port_address), str(u.packets), str(u.lost),
+            age, str(u.length))
+
+
+def ignored_text(ports: tuple[int, ...]) -> str:
+    """Status-line suffix listing up to MAX_IGNORED_SHOWN ignored universes."""
+    if not ports:
+        return ""
+    labels = ", ".join(universe_label(p) for p in ports[:MAX_IGNORED_SHOWN])
+    if len(ports) > MAX_IGNORED_SHOWN:
+        labels += f" (+{len(ports) - MAX_IGNORED_SHOWN} more)"
+    return f" | ignored universes: {labels}"
 
 
 def status_line(s: WorkerStatus) -> str:
@@ -37,7 +55,8 @@ def status_line(s: WorkerStatus) -> str:
     missing = s.counters.get("missing_frames", 0)
     lost = s.counters.get("lost_packets", 0)
     return (f"{s.state} | frames {frames_text} ({seconds:.1f} s) | missing {missing}"
-            f" | lost {lost} | packets {s.packets} | invalid {s.invalid}")
+            f" | lost {lost} | packets {s.packets} | invalid {s.invalid}"
+            f"{ignored_text(s.ignored)}")
 
 
 def progress_percent(s: WorkerStatus) -> float:
@@ -48,21 +67,39 @@ def progress_percent(s: WorkerStatus) -> float:
 
 
 class StatusView(ttk.Frame):
-    """Universe table, status line, progress bar and message log."""
+    """Progress bar, status line, and a pannable table + message log."""
 
     def __init__(self, master: tk.Misc) -> None:
         super().__init__(master)
-        self.table = ttk.Treeview(self, show="headings", columns=COLUMNS, height=10)
-        for column, heading in zip(COLUMNS, HEADINGS):
-            self.table.heading(column, text=heading)
-            self.table.column(column, width=80, anchor="w")
-        self.table.pack(fill="x", padx=4, pady=(4, 2))
+        self.progress = ttk.Progressbar(self, maximum=100.0)
+        self.progress.pack(fill="x", padx=4, pady=(4, 2))
         self.line_var = tk.StringVar(self, value="stopped")
         ttk.Label(self, textvariable=self.line_var).pack(fill="x", padx=6)
-        self.progress = ttk.Progressbar(self, maximum=100.0)
-        self.progress.pack(fill="x", padx=4, pady=2)
-        self.log_text = tk.Text(self, height=8, state="disabled")
-        self.log_text.pack(fill="both", expand=True, padx=4, pady=2)
+
+        self.paned = ttk.PanedWindow(self, orient="vertical")
+        self.paned.pack(fill="both", expand=True, padx=4, pady=2)
+
+        table_box = ttk.Frame(self.paned)
+        self.table = ttk.Treeview(table_box, show="headings", columns=COLUMNS, height=10)
+        for column, heading, width in zip(COLUMNS, HEADINGS, COLUMN_WIDTHS):
+            self.table.heading(column, text=heading, anchor="center")
+            self.table.column(column, width=width, anchor="center")
+        self.table_scroll = ttk.Scrollbar(table_box, orient="vertical",
+                                          command=self.table.yview)
+        self.table.configure(yscrollcommand=self.table_scroll.set)
+        self.table_scroll.pack(side="right", fill="y")
+        self.table.pack(side="left", fill="both", expand=True)
+
+        log_box = ttk.Frame(self.paned)
+        self.log_text = tk.Text(log_box, height=8, state="disabled")
+        self.log_scroll = ttk.Scrollbar(log_box, orient="vertical",
+                                        command=self.log_text.yview)
+        self.log_text.configure(yscrollcommand=self.log_scroll.set)
+        self.log_scroll.pack(side="right", fill="y")
+        self.log_text.pack(side="left", fill="both", expand=True)
+
+        self.paned.add(table_box, weight=3)
+        self.paned.add(log_box, weight=1)
 
     def show(self, s: WorkerStatus) -> None:
         """Update the table, the status line and the progress bar."""
