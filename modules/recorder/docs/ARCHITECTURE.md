@@ -288,7 +288,7 @@ Private state: `_file: BinaryIO | None` (open part file), `_part_frames: int`,
 ```
 if len(frame) != stride: raise ValueError
 if _file is None:                                   # start a new part
-    open temp_dir / part_file_name(len(parts) + 1) for "wb"; write b'{"seq":['
+    open temp_dir / part_file_name(len(parts)) for "wb"; write b'{"seq":['
     _part_frames = 0; _prev = None
 else:
     write b","
@@ -298,7 +298,7 @@ _part_frames += 1; frames_total += 1
 if _part_frames == frames_per_part: _close_part()
 ```
 `_close_part()`: write `b"]}"`, close the file, `_file = None`, append
-`PartInfo(part_file_name(len(parts) + 1), frames_total - _part_frames + 1, _part_frames)`.
+`PartInfo(part_file_name(len(parts)), frames_total - _part_frames + 1, _part_frames)`.
 
 `finish(...)`, in this order:
 1. Close the open part if any.

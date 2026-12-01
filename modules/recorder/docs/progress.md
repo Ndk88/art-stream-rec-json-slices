@@ -26,3 +26,4 @@
 2026-12-01: R09 done — ui/app.py RecorderApp (form + button row + StatusView layout, 100 ms polling, close saves settings) and run_recorder.py per ARCHITECTURE section 10.3; record-flow test race fixed by requiring the server button to be normal before treating saving as finished; approved deviation: root.after_cancel(app._poll_id) in test tearDown (inside the try) to drop the benign Tcl "after" warning from the mandated destroy, 6 new unittest tests, full recorder suite of 83 tests all pass in ~4.5 s, 3 runs in a row.
 2026-12-01 Review fix (reviewer): app.py layout per ARCHITECTURE 10.3 (status view in the right column, buttons in a row); R09 task/ARCHITECTURE updated with the approved tearDown after_cancel and the record-flow predicate.
 2026-12-01 Review fix (reviewer): run_recorder.py handles Ctrl+C like closing the window; manual check step 5 sets chips 384.
+2026-12-01 Review change (user request): writer names parts seq_slice_NNNN.json from 0; tests updated.

@@ -36,8 +36,8 @@ def _to_int(text: str) -> int | None:
 
 
 def _expected_name(index: int) -> str:
-    """File name a part must have at 1-based position, without an index limit."""
-    return f"seq_{index:04d}.json"
+    """File name a part must have at its 0-based position, without an index limit."""
+    return f"seq_slice_{index:04d}.json"
 
 
 def _is_meta_shape(doc: object) -> bool:
@@ -134,7 +134,7 @@ def _validate_parts(parts: object, total_frames: int) -> list[str]:
         return ["meta: 'parts' must be a non-empty list"]
     expected_first = 1
     sum_frames = 0
-    for i, part in enumerate(parts, 1):
+    for i, part in enumerate(parts):  # i = 0-based part index, same as in the file name
         if not (
             isinstance(part, dict)
             and set(part) == {"file", "first_f", "frames"}
@@ -228,7 +228,7 @@ def validate_zip_listing(
 ) -> list[str]:
     """Validate a zip's entry listing of (name, uncompressed size) pairs.
 
-    Only exact names (meta.json or seq_NNNN.json) pass, which blocks path
+    Only exact names (meta.json or seq_slice_NNNN.json) pass, which blocks path
     traversal and folders.
     """
     if len(entries) > max_files:

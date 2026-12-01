@@ -44,7 +44,7 @@ FORMAT_VERSION: str = "1"
 MAX_FPS: int = 60
 MAX_PORT_ADDRESS: int = 32767
 META_FILE: str = "meta.json"
-PART_NAME_RE: re.Pattern[str] = re.compile(r"^seq_\d{4}\.json$")
+PART_NAME_RE: re.Pattern[str] = re.compile(r"^seq_slice_\d{4}\.json$")
 ZIP_SUFFIX: str = ".zip"
 PARTIAL_SUFFIX: str = ".part"
 MAX_NAME_LENGTH: int = 40
@@ -73,7 +73,7 @@ class Layout:
     def universe_slices(self) -> list[UniverseSlice]   # one per universe, ascending port-address
 
 class PartInfo:
-    file: str        # "seq_0001.json"
+    file: str        # "seq_slice_0000.json"
     first_f: int     # 1-based first frame
     frames: int
 
@@ -99,7 +99,7 @@ def make_layout(chips: int, start_universe: int, start_channel: int,
     #   start_universe + universes - 1 > 32767.
 
 def part_file_name(index: int) -> str
-    # 1 -> "seq_0001.json". ValueError if index not in 1..9999.
+    # 0-based: 0 -> "seq_slice_0000.json", 9999 -> "seq_slice_9999.json". ValueError if not in 0..9999.
 
 def plan_parts(total_frames: int, frames_per_part: int) -> list[PartInfo]
     # Consecutive parts of frames_per_part frames, last one may be shorter.
@@ -179,12 +179,12 @@ string (`"0"`, or ASCII digits not starting with `0`), else None. `"060"`, `"+1"
 
 Returns **at most one** error, the first found:
 - not a non-empty list -> `meta: 'parts' must be a non-empty list`
-- for part i = 1, 2, ... (1-based):
+- for part i = 0, 1, 2, ... (0-based, the same number as in its file name):
   - not a dict with exactly the keys file, first_f, frames, all str values ->
     `meta: part <i> must have string keys file, first_f, frames`
-  - `file != f"seq_{i:04d}.json"` -> `meta: part <i> file must be '<expected>'`
+  - `file != f"seq_slice_{i:04d}.json"` -> `meta: part <i> file must be '<expected>'`
     (do not call `part_file_name` here: it raises above 9999, validation must never raise)
-  - `_to_int(first_f)` != expected first (1 for part 1, then previous first + previous frames) ->
+  - `_to_int(first_f)` != expected first (1 for part 0, then previous first + previous frames) ->
     `meta: part <i> first_f must be <expected>`
   - `_to_int(frames)` is None or < 1 -> `meta: part <i> frames must be >= 1`
 - sum of frames != total_frames -> `meta: parts cover <sum> frames, seq_f is <total_frames>`

@@ -90,7 +90,7 @@ class RunnerTest(unittest.TestCase):
         self.runner.poll_once()
         self.assertEqual(self.runner.poll_once(), 1)
         self.assertIn(b"[7,7,7,7,7,7,7,7]",
-                      (self.paths.shows / "show_a" / "seq_0001.json").read_bytes())
+                      (self.paths.shows / "show_a" / "seq_slice_0000.json").read_bytes())
         self.assertEqual(list(self.paths.work.iterdir()), [])
 
     def test_bad_archive(self) -> None:

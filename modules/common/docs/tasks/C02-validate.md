@@ -57,48 +57,48 @@ Each test builds a fresh `good_doc()` and changes one thing.
    | seq_f | "9001" | `meta: seq_d must equal seq_f / seq_fps with 3 decimals` |
 5. Parts (subTest), replace `meta["parts"]`, result must EQUAL `[message]`:
    - `[]` -> `meta: 'parts' must be a non-empty list`
-   - `[{"file": "seq_0001.json", "first_f": 1, "frames": "9000"}]` ->
+   - `[{"file": "seq_slice_0000.json", "first_f": 1, "frames": "9000"}]` ->
      `meta: part 1 must have string keys file, first_f, frames`
-   - `[{"file": "seq_0002.json", "first_f": "1", "frames": "9000"}]` ->
-     `meta: part 1 file must be 'seq_0001.json'`
+   - `[{"file": "seq_slice_0001.json", "first_f": "1", "frames": "9000"}]` ->
+     `meta: part 1 file must be 'seq_slice_0000.json'`
    - parts (seq_0001, "1", "3600"), (seq_0002, "3602", "5400") -> `meta: part 2 first_f must be 3601`
-   - `[{"file": "seq_0001.json", "first_f": "1", "frames": "0"}]` -> `meta: part 1 frames must be >= 1`
-   - `[{"file": "seq_0001.json", "first_f": "1", "frames": "8999"}]` ->
+   - `[{"file": "seq_slice_0000.json", "first_f": "1", "frames": "0"}]` -> `meta: part 1 frames must be >= 1`
+   - `[{"file": "seq_slice_0000.json", "first_f": "1", "frames": "8999"}]` ->
      `meta: parts cover 8999 frames, seq_f is 9000`
 6. Part fixture: `a = bytes([1,2,3,4] * 2)`, `b = bytes([255] * 8)`,
-   `doc = encode_part([a, a, b, b, a], 8)`; `validate_part(doc, "seq_0001.json", 8, 5) == []`
+   `doc = encode_part([a, a, b, b, a], 8)`; `validate_part(doc, "seq_slice_0000.json", 8, 5) == []`
    (also after a JSON round trip).
 7. Part shape (subTest): `None`, `{"seq": {}}`, `{"seq": [], "x": 1}`, `{"d": []}` ->
-   `["seq_0001.json: must be an object with only a 'seq' list"]`;
-   good doc with frames=6 -> `["seq_0001.json: has 5 frames, expected 6"]`.
+   `["seq_slice_0000.json: must be an object with only a 'seq' list"]`;
+   good doc with frames=6 -> `["seq_slice_0000.json: has 5 frames, expected 6"]`.
 8. Frame errors (subTest, deep copy of the fixture, replace one element, result EQUALS `[message]`):
    | index | element | message |
    |---|---|---|
-   | 0 | `{}` | `seq_0001.json: frame 1: first frame must be full` |
-   | 1 | `{"d": [1]*8, "f": "2"}` | `seq_0001.json: frame 2: must be {} or an object with only a 'd' list` |
+   | 0 | `{}` | `seq_slice_0000.json: frame 1: first frame must be full` |
+   | 1 | `{"d": [1]*8, "f": "2"}` | `seq_slice_0000.json: frame 2: must be {} or an object with only a 'd' list` |
    | 1 | `{"d": "AAAA"}` | same as above |
-   | 2 | `{"d": [1]*7}` | `seq_0001.json: frame 3: d has 7 values, expected 8` |
-   | 3 | `{"d": [1]*7 + [256]}` | `seq_0001.json: frame 4: values must be integers 0..255` |
-   | 4 | `{"d": [1]*7 + [-1]}` | `seq_0001.json: frame 5: values must be integers 0..255` |
+   | 2 | `{"d": [1]*7}` | `seq_slice_0000.json: frame 3: d has 7 values, expected 8` |
+   | 3 | `{"d": [1]*7 + [256]}` | `seq_slice_0000.json: frame 4: values must be integers 0..255` |
+   | 4 | `{"d": [1]*7 + [-1]}` | `seq_slice_0000.json: frame 5: values must be integers 0..255` |
    | 4 | `{"d": [1]*7 + [0.5]}` | same message as previous row |
    | 4 | `{"d": [1]*7 + ["1"]}` | same message as previous row |
 9. Error cap: `doc = {"seq": [{"d": [1]*8}] + [{"d": [1]}] * 30}`,
    `validate_part(doc, "p", 8, 31)` has `MAX_ERRORS + 1` items, last is `"p: too many errors, stopped"`.
-10. `validate_zip_listing([("meta.json", 10), ("seq_0001.json", 100)], 10, 1000) == []`.
+10. `validate_zip_listing([("meta.json", 10), ("seq_slice_0000.json", 100)], 10, 1000) == []`.
 11. Zip errors (subTest, result EQUALS the list), arguments `(entries, max_files, max_total_bytes)`:
-    - `[("seq_0001.json", 1)], 10, 100` -> `["zip: missing meta.json"]`
+    - `[("seq_slice_0000.json", 1)], 10, 100` -> `["zip: missing meta.json"]`
     - `[("meta.json", 1)], 10, 100` -> `["zip: no part files"]`
-    - `[("meta.json", 1), ("seq_0001.json", 1), ("../x.json", 1)], 10, 100` ->
+    - `[("meta.json", 1), ("seq_slice_0000.json", 1), ("../x.json", 1)], 10, 100` ->
       `["zip: unexpected entry '../x.json'"]`
-    - `[("meta.json", 1), ("shows/seq_0001.json", 1)], 10, 100` ->
-      `["zip: unexpected entry 'shows/seq_0001.json'", "zip: no part files"]`
-    - `[("meta.json", 1), ("seq_0001.json", 1), ("seq_0001.json", 1)], 10, 100` ->
+    - `[("meta.json", 1), ("shows/seq_slice_0000.json", 1)], 10, 100` ->
+      `["zip: unexpected entry 'shows/seq_slice_0000.json'", "zip: no part files"]`
+    - `[("meta.json", 1), ("seq_slice_0000.json", 1), ("seq_slice_0000.json", 1)], 10, 100` ->
       `["zip: duplicate entry names"]`
-    - `[("meta.json", 1), ("seq_1.json", 1), ("seq_0001.json", 1)], 10, 100` ->
+    - `[("meta.json", 1), ("seq_1.json", 1), ("seq_slice_0000.json", 1)], 10, 100` ->
       `["zip: unexpected entry 'seq_1.json'"]`
-    - `[("meta.json", 60), ("seq_0001.json", 50)], 10, 100` ->
+    - `[("meta.json", 60), ("seq_slice_0000.json", 50)], 10, 100` ->
       `["zip: uncompressed size 110 exceeds limit 100"]`
-    - meta.json + `seq_0001.json` .. `seq_0010.json` (11 entries), 10, 100 ->
+    - meta.json + `seq_slice_0000.json` .. `seq_slice_0009.json` (11 entries), 10, 100 ->
       `["zip: 11 entries, limit is 10"]`
 
 ## Acceptance

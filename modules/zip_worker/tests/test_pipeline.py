@@ -18,7 +18,7 @@ from zip_worker.unpacker.pipeline import (
     show_name,
 )
 
-GOOD = {"seq_0001.json": b'{"seq":[]}', "seq_0002.json": b'{"seq":[1]}', "meta.json": b"{}"}
+GOOD = {"seq_slice_0000.json": b'{"seq":[]}', "seq_slice_0001.json": b'{"seq":[1]}', "meta.json": b"{}"}
 
 
 def make_zip(path: Path, files: dict[str, bytes], method: int = zipfile.ZIP_DEFLATED) -> Path:
@@ -97,7 +97,7 @@ class PipelineTestCase(unittest.TestCase):
             {
                 "meta.json": b"{}",
                 "../evil.json": b"{}",
-                "seq_0001.json": b'{"seq":[]}',
+                "seq_slice_0000.json": b'{"seq":[]}',
             },
         )
         self.assertEqual(
@@ -128,7 +128,7 @@ class PipelineTestCase(unittest.TestCase):
     def test_check_archive_bad_crc(self) -> None:
         path = make_zip(
             self.tmp / "crc.zip",
-            {"meta.json": b"{}", "seq_0001.json": b"A" * 100},
+            {"meta.json": b"{}", "seq_slice_0000.json": b"A" * 100},
             zipfile.ZIP_STORED,
         )
         raw = bytearray(path.read_bytes())
@@ -137,22 +137,22 @@ class PipelineTestCase(unittest.TestCase):
         raw[start] = ord("B")
         path.write_bytes(bytes(raw))
         self.assertEqual(
-            check_archive(path, Limits()), ["zip: corrupt entry 'seq_0001.json'"]
+            check_archive(path, Limits()), ["zip: corrupt entry 'seq_slice_0000.json'"]
         )
 
     def test_check_archive_damaged_deflate(self) -> None:
         path = make_zip(
             self.tmp / "damaged.zip",
-            {"meta.json": b"{}", "seq_0001.json": os.urandom(2000)},
+            {"meta.json": b"{}", "seq_slice_0000.json": os.urandom(2000)},
         )
         raw = bytearray(path.read_bytes())
-        start = raw.find(b"seq_0001.json") + len("seq_0001.json")
-        self.assertGreaterEqual(start, len("seq_0001.json"))
+        start = raw.find(b"seq_slice_0000.json") + len("seq_slice_0000.json")
+        self.assertGreaterEqual(start, len("seq_slice_0000.json"))
         for i in range(start + 10, start + 400):
             raw[i] ^= 0xFF
         path.write_bytes(bytes(raw))
         self.assertEqual(
-            check_archive(path, Limits()), ["zip: corrupt entry 'seq_0001.json'"]
+            check_archive(path, Limits()), ["zip: corrupt entry 'seq_slice_0000.json'"]
         )
 
     def test_extract_archive(self) -> None:
@@ -164,7 +164,7 @@ class PipelineTestCase(unittest.TestCase):
         for name, data in GOOD.items():
             self.assertEqual((dest / name).read_bytes(), data)
         meta_mtime = (dest / "meta.json").stat().st_mtime_ns
-        seq2_mtime = (dest / "seq_0002.json").stat().st_mtime_ns
+        seq2_mtime = (dest / "seq_slice_0001.json").stat().st_mtime_ns
         self.assertGreaterEqual(meta_mtime, seq2_mtime)
         with self.assertRaises(FileExistsError):
             extract_archive(path, dest)

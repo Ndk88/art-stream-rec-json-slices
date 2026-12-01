@@ -70,7 +70,7 @@ class PartWriter:
         if len(frame) != self.stride:
             raise ValueError("frame length does not match stride")
         if self._file is None:  # start a new part
-            self._file = open(self.temp_dir / part_file_name(len(self.parts) + 1), "wb")
+            self._file = open(self.temp_dir / part_file_name(len(self.parts)), "wb")
             self._file.write(b'{"seq":[')
             self._part_frames = 0
             self._prev = None
@@ -156,7 +156,7 @@ class PartWriter:
         self._file = None
         self.parts.append(
             PartInfo(
-                part_file_name(len(self.parts) + 1),
+                part_file_name(len(self.parts)),
                 self.frames_total - self._part_frames + 1,
                 self._part_frames,
             )

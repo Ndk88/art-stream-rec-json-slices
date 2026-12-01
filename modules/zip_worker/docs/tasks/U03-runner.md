@@ -44,7 +44,7 @@ Helper method `status(name)` = parsed JSON of `status/<name>.json`.
    `self.lines == ["2026-11-30T14:32:10+03:00 show_a: published"]`.
 2. `Runner(..., lambda: "t", assume_stable=True)`: first `poll_once() == 1`.
 3. Replace: publish show_a with value 1 (two polls), then a new show_a.zip with value 7 (two polls) ->
-   `shows/show_a/seq_0001.json` contains `b"[7,7,7,7,7,7,7,7]"`; `work/` empty.
+   `shows/show_a/seq_slice_0000.json` contains `b"[7,7,7,7,7,7,7,7]"`; `work/` empty.
 4. Bad archive: `incoming/bad.zip` = `b"not a zip"`; two polls (second returns 1) ->
    `rejected/bad.zip` exists; `rejected/bad.zip.error.txt` == `"zip: not a valid zip file\n"`;
    status state "rejected", error "zip: not a valid zip file";

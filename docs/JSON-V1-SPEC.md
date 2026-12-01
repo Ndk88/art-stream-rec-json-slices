@@ -10,8 +10,8 @@ It is stored as plain JSON files packed into one `.zip` for delivery:
 ```
 <base_name>.zip
   meta.json        metadata + debug counters + list of parts
-  seq_0001.json    frames 1 .. N1
-  seq_0002.json    frames N1+1 .. N2
+  seq_slice_0000.json    frames 1 .. N1
+  seq_slice_0001.json    frames N1+1 .. N2
   ...
 ```
 
@@ -31,8 +31,8 @@ Key decisions:
 | Rule | Value |
 |---|---|
 | Compression | `ZIP_DEFLATED`, level 9 |
-| Entries | exactly one `meta.json` + one or more `seq_NNNN.json`, no folders |
-| Part names | `seq_0001.json`, `seq_0002.json`, ... (4 digits, 1-based, no gaps) |
+| Entries | exactly one `meta.json` + one or more `seq_slice_NNNN.json`, no folders |
+| Part names | `seq_slice_0000.json`, `seq_slice_0001.json`, ... (4 digits, **0-based**, no gaps) |
 | Base name | `<sanitized inst_n>_<sanitized seq_n>_v<seq_v>` (each part cut to 40, whole name at most 87) |
 | Show folder | the unpacker names the folder after the zip file name without `.zip`, sanitized with a 100-character limit (so a recorder name is never cut) |
 | Sanitizing | 1) every char not in `A-Z a-z 0-9 _ -` becomes `_`; 2) runs of `_` collapse to one; 3) strip `_` and `-` from both ends; 4) cut to 40 chars; 5) strip `_` and `-` from both ends again; 6) empty result -> `show` |
@@ -82,12 +82,13 @@ Keys are written in this order.
 
 ```json
 "parts": [
-  {"file": "seq_0001.json", "first_f": "1",    "frames": "3600"},
-  {"file": "seq_0002.json", "first_f": "3601", "frames": "1200"}
+  {"file": "seq_slice_0000.json", "first_f": "1",    "frames": "3600"},
+  {"file": "seq_slice_0001.json", "first_f": "3601", "frames": "1200"}
 ]
 ```
 
-- `file` names follow section 2, in order, starting at `seq_0001.json`.
+- `file` names follow section 2, in order, starting at `seq_slice_0000.json`.
+  Part files are numbered from 0; frames (`first_f`) are numbered from 1.
 - `first_f` of part 1 is `"1"`; each next `first_f` = previous `first_f` + previous `frames`.
 - Sum of `frames` = `seq_f`.
 - Every part except the last has the same length: `part_seconds * seq_fps` frames.
@@ -112,7 +113,7 @@ All values are strings. Keys are written in this order.
 Note: with a 30 fps source recorded at 60 fps, `missing_frames` is about half of `seq_f`.
 This is expected, not an error.
 
-## 4. Part files (`seq_NNNN.json`)
+## 4. Part files (`seq_slice_NNNN.json`)
 
 ```json
 {"seq":[{"d":[255,0,0,0,0,0,255,0]},{},{},{"d":[0,0,0,255,0,0,0,0]}]}

@@ -31,7 +31,7 @@ def make_zip(path: Path, files: dict[str, bytes], method: int = zipfile.ZIP_DEFL
             zf.writestr(name, data)
     return path
 
-GOOD = {"seq_0001.json": b'{"seq":[]}', "seq_0002.json": b'{"seq":[1]}', "meta.json": b"{}"}
+GOOD = {"seq_slice_0000.json": b'{"seq":[]}', "seq_slice_0001.json": b'{"seq":[1]}', "meta.json": b"{}"}
 ```
 Every test works inside its own `tempfile.TemporaryDirectory()` (create it in `setUp`,
 clean it in `tearDown`).
@@ -48,21 +48,21 @@ clean it in `tearDown`).
    delete the file -> False; a path that never existed -> False.
 5. Good archives: `make_zip(GOOD)` with deflate and with `ZIP_STORED` -> `check_archive(..., Limits()) == []`.
 6. Listing errors:
-   - entries meta.json, `../evil.json`, seq_0001.json -> `["zip: unexpected entry '../evil.json'"]`
+   - entries meta.json, `../evil.json`, seq_slice_0000.json -> `["zip: unexpected entry '../evil.json'"]`
    - GOOD with `Limits(max_files=2)` -> `["zip: 3 entries, limit is 2"]`
    - GOOD with `Limits(max_total_bytes=10)` -> `["zip: uncompressed size 23 exceeds limit 10"]`
 7. File size: GOOD zip, `size = path.stat().st_size`, `Limits(max_zip_bytes=size - 1)` ->
    `[f"zip: file size {size} exceeds limit {size - 1}"]`.
 8. Not a zip: file `a.zip` with content `b"this is not a zip"` -> `["zip: not a valid zip file"]`.
-9. CRC: `make_zip({"meta.json": b"{}", "seq_0001.json": b"A" * 100}, zipfile.ZIP_STORED)`;
+9. CRC: `make_zip({"meta.json": b"{}", "seq_slice_0000.json": b"A" * 100}, zipfile.ZIP_STORED)`;
    in the raw bytes find `b"A" * 100` and change its first byte to `ord("B")`; write back ->
-   `["zip: corrupt entry 'seq_0001.json'"]`.
-10. Damaged deflate: `make_zip({"meta.json": b"{}", "seq_0001.json": os.urandom(2000)})`;
-    `start = raw.find(b"seq_0001.json") + len("seq_0001.json")`; XOR 0xFF every byte in
-    `range(start + 10, start + 400)`; write back -> `["zip: corrupt entry 'seq_0001.json'"]`
+   `["zip: corrupt entry 'seq_slice_0000.json'"]`.
+10. Damaged deflate: `make_zip({"meta.json": b"{}", "seq_slice_0000.json": os.urandom(2000)})`;
+    `start = raw.find(b"seq_slice_0000.json") + len("seq_slice_0000.json")`; XOR 0xFF every byte in
+    `range(start + 10, start + 400)`; write back -> `["zip: corrupt entry 'seq_slice_0000.json'"]`
     (must not raise).
 11. Extract GOOD into `tmp / "work" / "show"`: folder holds exactly the 3 names, each with the
-    original bytes; `meta.json` mtime_ns >= `seq_0002.json` mtime_ns; a second
+    original bytes; `meta.json` mtime_ns >= `seq_slice_0001.json` mtime_ns; a second
     `extract_archive` into the same dest raises FileExistsError.
 
 ## Acceptance

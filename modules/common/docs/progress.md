@@ -16,3 +16,4 @@
 2026-11-30 Review fix (reviewer): validate_meta reports missing 'parts' key; +1 test (49 pass).
 2026-11-30 Review fix (reviewer): zip_base_name -> <inst_n>_<seq_n>_v<seq_v> (spec 2 updated); test updated.
 2026-12-01 Review fix (reviewer): sanitize_name(max_length), MAX_SHOW_NAME_LENGTH = 100; +1 test.
+2026-12-01 Review change (user request): parts are seq_slice_NNNN.json numbered from 0; part_file_name/plan_parts/validate updated; tests updated.

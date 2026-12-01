@@ -17,7 +17,7 @@ FORMAT_VERSION: str = "1"
 MAX_FPS: int = 60
 MAX_PORT_ADDRESS: int = 32767
 META_FILE: str = "meta.json"
-PART_NAME_RE: re.Pattern[str] = re.compile(r"^seq_\d{4}\.json$")
+PART_NAME_RE: re.Pattern[str] = re.compile(r"^seq_slice_\d{4}\.json$")
 ZIP_SUFFIX: str = ".zip"
 PARTIAL_SUFFIX: str = ".part"
 MAX_NAME_LENGTH: int = 40
@@ -143,10 +143,10 @@ def make_layout(
 
 
 def part_file_name(index: int) -> str:
-    """File name of a 1-based part index, e.g. 1 -> 'seq_0001.json'."""
-    if not 1 <= index <= 9999:
-        raise ValueError("part index must be in 1..9999")
-    return f"seq_{index:04d}.json"
+    """File name of a 0-based part index, e.g. 0 -> 'seq_slice_0000.json'."""
+    if not 0 <= index <= 9999:
+        raise ValueError("part index must be in 0..9999")
+    return f"seq_slice_{index:04d}.json"
 
 
 def plan_parts(total_frames: int, frames_per_part: int) -> list[PartInfo]:
@@ -160,7 +160,7 @@ def plan_parts(total_frames: int, frames_per_part: int) -> list[PartInfo]:
         raise ValueError("frames_per_part must be >= 1")
     parts: list[PartInfo] = []
     first = 1
-    index = 1
+    index = 0
     while first <= total_frames:
         count = min(frames_per_part, total_frames - first + 1)
         parts.append(PartInfo(part_file_name(index), first, count))

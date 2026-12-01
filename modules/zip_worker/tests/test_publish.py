@@ -81,31 +81,31 @@ class PublishTest(unittest.TestCase):
 
     def test_validate_extracted_missing_part(self) -> None:
         """Deleting a part file reports the missing name."""
-        (self.show / "seq_0002.json").unlink()
-        self.assertEqual(validate_extracted(self.show), ["parts: missing file 'seq_0002.json'"])
+        (self.show / "seq_slice_0001.json").unlink()
+        self.assertEqual(validate_extracted(self.show), ["parts: missing file 'seq_slice_0001.json'"])
 
     def test_validate_extracted_unexpected_file(self) -> None:
         """An extra file in the folder is reported as unexpected."""
-        (self.show / "seq_0003.json").write_bytes(b"{}")
+        (self.show / "seq_slice_0002.json").write_bytes(b"{}")
         self.assertEqual(
-            validate_extracted(self.show), ["parts: unexpected file 'seq_0003.json'"]
+            validate_extracted(self.show), ["parts: unexpected file 'seq_slice_0002.json'"]
         )
 
     def test_validate_extracted_bad_parts(self) -> None:
         """Bad part contents are reported in order, one part at a time."""
-        part1 = self.show / "seq_0001.json"
-        part2 = self.show / "seq_0002.json"
+        part1 = self.show / "seq_slice_0000.json"
+        part2 = self.show / "seq_slice_0001.json"
         part1.write_bytes(b"[")
-        self.assertEqual(validate_extracted(self.show), ["seq_0001.json: not valid JSON"])
+        self.assertEqual(validate_extracted(self.show), ["seq_slice_0000.json: not valid JSON"])
         part1.write_bytes(b'{"seq":[{"d":[1,1,1,1,1,1,1,1]},{}]}')
         self.assertEqual(
-            validate_extracted(self.show), ["seq_0001.json: has 2 frames, expected 3"]
+            validate_extracted(self.show), ["seq_slice_0000.json: has 2 frames, expected 3"]
         )
         part1.write_bytes(b'{"seq":[{"d":[1,1,1,1,1,1,1,1]},{},{}]}')
         part2.write_bytes(b'{"seq":[{},{}]}')
         self.assertEqual(
             validate_extracted(self.show),
-            ["seq_0002.json: frame 1: first frame must be full"],
+            ["seq_slice_0001.json: frame 1: first frame must be full"],
         )
 
     def test_publish_new(self) -> None:
@@ -124,9 +124,9 @@ class PublishTest(unittest.TestCase):
         publish(self.show, self.paths, "show_a", "20261130T143210")
         self.assertEqual(
             sorted(p.name for p in target.iterdir()),
-            ["meta.json", "seq_0001.json", "seq_0002.json"],
+            ["meta.json", "seq_slice_0000.json", "seq_slice_0001.json"],
         )
-        self.assertIn(b"[1,1,1,1,1,1,1,1]", (target / "seq_0001.json").read_bytes())
+        self.assertIn(b"[1,1,1,1,1,1,1,1]", (target / "seq_slice_0000.json").read_bytes())
         self.assertEqual(list(self.paths.work.iterdir()), [])
         self.assertEqual(sorted(p.name for p in self.paths.shows.iterdir()), ["show_a"])
 
@@ -136,7 +136,7 @@ class PublishTest(unittest.TestCase):
         make_show(target, value=9)
         with self.assertRaises(OSError):
             publish(self.paths.work / "does_not_exist", self.paths, "show_a", "x")
-        self.assertIn(b"[9,9,9,9,9,9,9,9]", (target / "seq_0001.json").read_bytes())
+        self.assertIn(b"[9,9,9,9,9,9,9,9]", (target / "seq_slice_0000.json").read_bytes())
         self.assertEqual(sorted(p.name for p in self.paths.work.iterdir()), ["show_a"])
 
     def test_accept(self) -> None:

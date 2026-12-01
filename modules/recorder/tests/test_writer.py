@@ -61,11 +61,11 @@ class TestPartWriter(unittest.TestCase):
         for frame in frames:
             w.add_frame(frame)
         self.assertEqual(
-            w.parts, [PartInfo("seq_0001.json", 1, 3), PartInfo("seq_0002.json", 4, 3)]
+            w.parts, [PartInfo("seq_slice_0000.json", 1, 3), PartInfo("seq_slice_0001.json", 4, 3)]
         )
         self.assertEqual(w.frames_total, 7)
-        p1 = (self.temp / "seq_0001.json").read_bytes()
-        p2 = (self.temp / "seq_0002.json").read_bytes()
+        p1 = (self.temp / "seq_slice_0000.json").read_bytes()
+        p2 = (self.temp / "seq_slice_0001.json").read_bytes()
         self.assertEqual(p1, dumps_compact(encode_part(frames[0:3], 8)))
         self.assertEqual(p2, dumps_compact(encode_part(frames[3:6], 8)))
         self.assertEqual(
@@ -89,10 +89,10 @@ class TestPartWriter(unittest.TestCase):
         self.assertEqual(z, self.out / "Inst_Random_Loop_v3.zip")
         self.assertEqual([p.name for p in self.out.iterdir()], [z.name])
         self.assertFalse(self.temp.exists())
-        self.assertEqual(w.parts[-1], PartInfo("seq_0003.json", 7, 1))
+        self.assertEqual(w.parts[-1], PartInfo("seq_slice_0002.json", 7, 1))
         with zipfile.ZipFile(z) as zf:
             self.assertEqual(
-                zf.namelist(), ["seq_0001.json", "seq_0002.json", "seq_0003.json", "meta.json"]
+                zf.namelist(), ["seq_slice_0000.json", "seq_slice_0001.json", "seq_slice_0002.json", "meta.json"]
             )
             for entry in zf.infolist():
                 self.assertEqual(entry.compress_type, zipfile.ZIP_DEFLATED)

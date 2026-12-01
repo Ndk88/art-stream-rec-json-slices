@@ -31,15 +31,15 @@ Do NOT modify `modules/common/protocol.py` or its tests. Import from it:
 5. ValueError for each (subTest): `(0,0,1,0)`, `(1,0,0,0)`, `(1,0,510,0)`, `(1,-1,1,0)`,
    `(1,32768,1,0)`, `(1,0,1,129)`, `(1,0,2,128)`, `(1,0,1,-1)`, `(300,32766,1,0)`.
    And `make_layout(256, 32766, 1, 0)` does NOT raise.
-6. `part_file_name`: 1 -> "seq_0001.json", 9999 -> "seq_9999.json"; 0 and 10000 raise ValueError.
-7. `plan_parts(9000, 3600)` == `[PartInfo("seq_0001.json", 1, 3600), PartInfo("seq_0002.json", 3601, 3600),
-   PartInfo("seq_0003.json", 7201, 1800)]`; `plan_parts(3600, 3600)` -> one part of 3600;
-   `plan_parts(1, 3600)` -> `[PartInfo("seq_0001.json", 1, 1)]`; `plan_parts(0, 10)` raises.
+6. `part_file_name`: 1 -> "seq_slice_0000.json", 9999 -> "seq_slice_9998.json"; 0 and 10000 raise ValueError.
+7. `plan_parts(9000, 3600)` == `[PartInfo("seq_slice_0000.json", 1, 3600), PartInfo("seq_slice_0001.json", 3601, 3600),
+   PartInfo("seq_slice_0002.json", 7201, 1800)]`; `plan_parts(3600, 3600)` -> one part of 3600;
+   `plan_parts(1, 3600)` -> `[PartInfo("seq_slice_0000.json", 1, 1)]`; `plan_parts(0, 10)` raises.
 8. `build_meta(ShowInfo("Crystal Links Model 1", "crystal_links_model_1_chip", "Random Loop", 2),
    make_layout(104, 0, 1, 0), 60, plan_parts(360, 3600), "3f2a1b4c-9d0e-4f61-8a2b-0c1d2e3f4a5b",
    "2026-11-30T14:32:10+03:00", "0.1.0")`:
    `tuple(meta) == META_KEYS`; seq_d "6.000", seq_f "360", seq_f_s "416", seq_v "2",
-   map_c_p_u "128", map_u_c "1", parts == `[{"file": "seq_0001.json", "first_f": "1", "frames": "360"}]`.
+   map_c_p_u "128", map_u_c "1", parts == `[{"file": "seq_slice_0000.json", "first_f": "1", "frames": "360"}]`.
 9. Same info/layout with fps 44 and `plan_parts(100, 44)`: seq_d "2.273", 3 parts.
    fps 0 and 61 raise ValueError; empty parts list raises ValueError.
 10. `build_debug({"missing_frames": 7, "lost_packets": 2}, "notes")`: `tuple(dbg) == DEBUG_KEYS`,

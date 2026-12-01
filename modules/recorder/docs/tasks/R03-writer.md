@@ -40,15 +40,15 @@ Every test that leaves a part file open must call `w.abort()` at the end
 1. Init: `PartWriter(self.temp, 8, 3)` creates the folder; a second one on the same folder raises
    FileExistsError; stride 0 and frames_per_part 0 raise ValueError (use other folder names).
 2. Streaming: `PartWriter(self.temp, 8, 3)`, add the 7 frames of `frames_abc()`:
-   `w.parts == [PartInfo("seq_0001.json", 1, 3), PartInfo("seq_0002.json", 4, 3)]`,
-   `w.frames_total == 7`; file seq_0001.json bytes == `dumps_compact(encode_part(frames[0:3], 8))`,
-   seq_0002.json bytes == `dumps_compact(encode_part(frames[3:6], 8))` and also ==
+   `w.parts == [PartInfo("seq_slice_0000.json", 1, 3), PartInfo("seq_slice_0001.json", 4, 3)]`,
+   `w.frames_total == 7`; file seq_slice_0000.json bytes == `dumps_compact(encode_part(frames[0:3], 8))`,
+   seq_slice_0001.json bytes == `dumps_compact(encode_part(frames[3:6], 8))` and also ==
    `b'{"seq":[{"d":[2,2,2,2,2,2,2,2]},{},{"d":[0,1,2,3,4,5,6,7]}]}'`. Then `w.abort()`.
 3. `add_frame(bytes(7))` on stride 8 raises ValueError.
 4. Finish: add the 7 frames, `z = self.finish(w)`:
    - `z == self.out / "Random_Loop_3f2a1b4c.zip"`; `out/` holds only that file (no .part);
-     `self.temp` no longer exists; `w.parts[-1] == PartInfo("seq_0003.json", 7, 1)`.
-   - zip `namelist() == ["seq_0001.json", "seq_0002.json", "seq_0003.json", "meta.json"]`,
+     `self.temp` no longer exists; `w.parts[-1] == PartInfo("seq_slice_0002.json", 7, 1)`.
+   - zip `namelist() == ["seq_slice_0000.json", "seq_slice_0001.json", "seq_slice_0002.json", "meta.json"]`,
      every entry `compress_type == zipfile.ZIP_DEFLATED`.
    - meta.json from the zip: `validate_meta(doc) == []`; meta seq_f "7", seq_d "0.700", seq_v "3";
      debug missing_frames "2", developer_notes "notes".

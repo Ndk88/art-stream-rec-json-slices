@@ -38,24 +38,24 @@ def make_show(folder: Path, value: int = 1) -> None:
    - content `b"{not json"` -> `["meta.json: not valid JSON"]`
    - content `b"\xff\xfe{}"` -> `["meta.json: not valid JSON"]`
    - original bytes with `b'"fr_v":"1"'` replaced by `b'"fr_v":"2"'` -> `["meta: fr_v must be '1'"]`
-3. Delete `seq_0002.json` -> `["parts: missing file 'seq_0002.json'"]`.
-4. Add `seq_0003.json` (content `b"{}"`) -> `["parts: unexpected file 'seq_0003.json'"]`.
+3. Delete `seq_slice_0001.json` -> `["parts: missing file 'seq_slice_0001.json'"]`.
+4. Add `seq_slice_0002.json` (content `b"{}"`) -> `["parts: unexpected file 'seq_slice_0002.json'"]`.
 5. Bad parts, in this order on the same folder:
-   - `seq_0001.json` = `b"["` -> `["seq_0001.json: not valid JSON"]`
-   - `seq_0001.json` = `b'{"seq":[{"d":[1,1,1,1,1,1,1,1]},{}]}'` ->
-     `["seq_0001.json: has 2 frames, expected 3"]`
-   - `seq_0001.json` = `b'{"seq":[{"d":[1,1,1,1,1,1,1,1]},{},{}]}'` and
-     `seq_0002.json` = `b'{"seq":[{},{}]}'` -> `["seq_0002.json: frame 1: first frame must be full"]`
+   - `seq_slice_0000.json` = `b"["` -> `["seq_slice_0000.json: not valid JSON"]`
+   - `seq_slice_0000.json` = `b'{"seq":[{"d":[1,1,1,1,1,1,1,1]},{}]}'` ->
+     `["seq_slice_0000.json: has 2 frames, expected 3"]`
+   - `seq_slice_0000.json` = `b'{"seq":[{"d":[1,1,1,1,1,1,1,1]},{},{}]}'` and
+     `seq_slice_0001.json` = `b'{"seq":[{},{}]}'` -> `["seq_slice_0001.json: frame 1: first frame must be full"]`
 6. Publish new: `publish(show, paths, "show_a", "20261130T143210")` ->
    `shows/show_a/meta.json` is a file, `show` no longer exists,
    `validate_extracted(shows/show_a) == []`.
 7. Publish replace: `make_show(shows/show_a, value=9)` plus a file `extra.txt` in it; publish ->
-   `shows/show_a` holds exactly `meta.json`, `seq_0001.json`, `seq_0002.json`;
-   `seq_0001.json` bytes contain `b"[1,1,1,1,1,1,1,1]"`; `work/` is empty;
+   `shows/show_a` holds exactly `meta.json`, `seq_slice_0000.json`, `seq_slice_0001.json`;
+   `seq_slice_0000.json` bytes contain `b"[1,1,1,1,1,1,1,1]"`; `work/` is empty;
    `shows/` holds only `show_a`.
 8. Publish failure restores the old show: `make_show(shows/show_a, value=9)`;
    `publish(paths.work / "does_not_exist", paths, "show_a", "x")` raises OSError;
-   `shows/show_a/seq_0001.json` still contains `b"[9,9,9,9,9,9,9,9]"`;
+   `shows/show_a/seq_slice_0000.json` still contains `b"[9,9,9,9,9,9,9,9]"`;
    `work/` holds only `show_a` (the folder from setUp).
 9. Accept: `incoming/show_a.zip` = `b"new"`, `processed/show_a.zip` = `b"old"`; `accept` ->
    incoming file gone, processed file == `b"new"`.

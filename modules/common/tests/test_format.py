@@ -74,9 +74,9 @@ class TestFormat(unittest.TestCase):
         self.assertIsInstance(make_layout(256, 32766, 1, 0), Layout)
 
     def test_part_file_name(self) -> None:
-        self.assertEqual(part_file_name(1), "seq_0001.json")
-        self.assertEqual(part_file_name(9999), "seq_9999.json")
-        for index in (0, 10000):
+        self.assertEqual(part_file_name(0), "seq_slice_0000.json")
+        self.assertEqual(part_file_name(9999), "seq_slice_9999.json")
+        for index in (-1, 10000):
             with self.subTest(index=index):
                 with self.assertRaises(ValueError):
                     part_file_name(index)
@@ -85,13 +85,13 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(
             plan_parts(9000, 3600),
             [
-                PartInfo("seq_0001.json", 1, 3600),
-                PartInfo("seq_0002.json", 3601, 3600),
-                PartInfo("seq_0003.json", 7201, 1800),
+                PartInfo("seq_slice_0000.json", 1, 3600),
+                PartInfo("seq_slice_0001.json", 3601, 3600),
+                PartInfo("seq_slice_0002.json", 7201, 1800),
             ],
         )
-        self.assertEqual(plan_parts(3600, 3600), [PartInfo("seq_0001.json", 1, 3600)])
-        self.assertEqual(plan_parts(1, 3600), [PartInfo("seq_0001.json", 1, 1)])
+        self.assertEqual(plan_parts(3600, 3600), [PartInfo("seq_slice_0000.json", 1, 3600)])
+        self.assertEqual(plan_parts(1, 3600), [PartInfo("seq_slice_0000.json", 1, 1)])
         with self.assertRaises(ValueError):
             plan_parts(0, 10)
 
@@ -114,7 +114,7 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(meta["seq_f_s"], "416")
         self.assertEqual(meta["seq_v"], "2")
         self.assertEqual(
-            meta["parts"], [{"file": "seq_0001.json", "first_f": "1", "frames": "360"}]
+            meta["parts"], [{"file": "seq_slice_0000.json", "first_f": "1", "frames": "360"}]
         )
 
     def test_build_meta_fps_and_parts(self) -> None:

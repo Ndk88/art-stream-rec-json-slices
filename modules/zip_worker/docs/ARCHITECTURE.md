@@ -16,7 +16,7 @@ Standard library only, Python 3.13, Windows 11. Started manually or from a `.bat
 <root>/
   incoming/    other programs put <name>.zip here (copy as <name>.zip.part, then rename)
   work/        temporary extraction; must be on the same disk as shows/
-  shows/       published shows: shows/<name>/meta.json + seq_NNNN.json  (UE reads this)
+  shows/       published shows: shows/<name>/meta.json + seq_slice_NNNN.json  (UE reads this)
   processed/   accepted zips
   rejected/    refused zips + <zip file name>.error.txt
   status/      <name>.json with the current state of each show
@@ -142,7 +142,7 @@ Call only after `check_archive` returned `[]`.
 Write every entry with `(dest / name).write_bytes(zf.read(name))`: all names except
 `meta.json` sorted by name first, `meta.json` last. Never use `extractall`.
 Entry names are safe here because `validate_zip_listing` allows only `meta.json` and
-`seq_NNNN.json`.
+`seq_slice_NNNN.json`.
 
 ## 6. unpacker/publish.py (U02)
 

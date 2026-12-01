@@ -14,3 +14,4 @@
 2026-11-30, U03, runner.py implemented per ARCHITECTURE 7; 33 tests pass in 0.40 s.
 2026-11-30, U04, run_unpacker.py implemented per ARCHITECTURE 8; 37 tests pass in 0.35 s.
 2026-12-01 Review fix (reviewer): show_name uses a 100-char limit (long recorder names were cut to 40); test extended.
+2026-12-01 Review change (user request): tests use seq_slice_NNNN.json names.

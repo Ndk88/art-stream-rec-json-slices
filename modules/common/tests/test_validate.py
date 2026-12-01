@@ -86,26 +86,26 @@ class TestValidateMeta(unittest.TestCase):
         cases = (
             ([], "meta: 'parts' must be a non-empty list"),
             (
-                [{"file": "seq_0001.json", "first_f": 1, "frames": "9000"}],
-                "meta: part 1 must have string keys file, first_f, frames",
+                [{"file": "seq_slice_0000.json", "first_f": 1, "frames": "9000"}],
+                "meta: part 0 must have string keys file, first_f, frames",
             ),
             (
-                [{"file": "seq_0002.json", "first_f": "1", "frames": "9000"}],
-                "meta: part 1 file must be 'seq_0001.json'",
+                [{"file": "seq_slice_0001.json", "first_f": "1", "frames": "9000"}],
+                "meta: part 0 file must be 'seq_slice_0000.json'",
             ),
             (
                 [
-                    {"file": "seq_0001.json", "first_f": "1", "frames": "3600"},
-                    {"file": "seq_0002.json", "first_f": "3602", "frames": "5400"},
+                    {"file": "seq_slice_0000.json", "first_f": "1", "frames": "3600"},
+                    {"file": "seq_slice_0001.json", "first_f": "3602", "frames": "5400"},
                 ],
-                "meta: part 2 first_f must be 3601",
+                "meta: part 1 first_f must be 3601",
             ),
             (
-                [{"file": "seq_0001.json", "first_f": "1", "frames": "0"}],
-                "meta: part 1 frames must be >= 1",
+                [{"file": "seq_slice_0000.json", "first_f": "1", "frames": "0"}],
+                "meta: part 0 frames must be >= 1",
             ),
             (
-                [{"file": "seq_0001.json", "first_f": "1", "frames": "8999"}],
+                [{"file": "seq_slice_0000.json", "first_f": "1", "frames": "8999"}],
                 "meta: parts cover 8999 frames, seq_f is 9000",
             ),
         )
@@ -119,26 +119,26 @@ class TestValidateMeta(unittest.TestCase):
 class TestValidatePart(unittest.TestCase):
     def test_validate_part_good(self) -> None:
         doc = part_fixture()
-        self.assertEqual(validate_part(doc, "seq_0001.json", 8, 5), [])
+        self.assertEqual(validate_part(doc, "seq_slice_0000.json", 8, 5), [])
         self.assertEqual(
-            validate_part(json.loads(json.dumps(doc)), "seq_0001.json", 8, 5), []
+            validate_part(json.loads(json.dumps(doc)), "seq_slice_0000.json", 8, 5), []
         )
 
     def test_validate_part_shape(self) -> None:
         for doc in (None, {"seq": {}}, {"seq": [], "x": 1}, {"d": []}):
             with self.subTest(doc=doc):
                 self.assertEqual(
-                    validate_part(doc, "seq_0001.json", 8, 5),
-                    ["seq_0001.json: must be an object with only a 'seq' list"],
+                    validate_part(doc, "seq_slice_0000.json", 8, 5),
+                    ["seq_slice_0000.json: must be an object with only a 'seq' list"],
                 )
         self.assertEqual(
-            validate_part(part_fixture(), "seq_0001.json", 8, 6),
-            ["seq_0001.json: has 5 frames, expected 6"],
+            validate_part(part_fixture(), "seq_slice_0000.json", 8, 6),
+            ["seq_slice_0000.json: has 5 frames, expected 6"],
         )
 
     def test_validate_part_frame_errors(self) -> None:
-        bad_first = "seq_0001.json: frame 1: first frame must be full"
-        bad_shape = "seq_0001.json: frame 2: must be {} or an object with only a 'd' list"
+        bad_first = "seq_slice_0000.json: frame 1: first frame must be full"
+        bad_shape = "seq_slice_0000.json: frame 2: must be {} or an object with only a 'd' list"
         cases = (
             (0, {}, [bad_first]),
             (1, {"d": [1] * 8, "f": "2"}, [bad_shape]),
@@ -146,34 +146,34 @@ class TestValidatePart(unittest.TestCase):
             (
                 2,
                 {"d": [1] * 7},
-                ["seq_0001.json: frame 3: d has 7 values, expected 8"],
+                ["seq_slice_0000.json: frame 3: d has 7 values, expected 8"],
             ),
             (
                 3,
                 {"d": [1] * 7 + [256]},
-                ["seq_0001.json: frame 4: values must be integers 0..255"],
+                ["seq_slice_0000.json: frame 4: values must be integers 0..255"],
             ),
             (
                 4,
                 {"d": [1] * 7 + [-1]},
-                ["seq_0001.json: frame 5: values must be integers 0..255"],
+                ["seq_slice_0000.json: frame 5: values must be integers 0..255"],
             ),
             (
                 4,
                 {"d": [1] * 7 + [0.5]},
-                ["seq_0001.json: frame 5: values must be integers 0..255"],
+                ["seq_slice_0000.json: frame 5: values must be integers 0..255"],
             ),
             (
                 4,
                 {"d": [1] * 7 + ["1"]},
-                ["seq_0001.json: frame 5: values must be integers 0..255"],
+                ["seq_slice_0000.json: frame 5: values must be integers 0..255"],
             ),
         )
         for index, element, expected in cases:
             with self.subTest(index=index, element=element):
                 doc = copy.deepcopy(part_fixture())
                 doc["seq"][index] = element
-                self.assertEqual(validate_part(doc, "seq_0001.json", 8, 5), expected)
+                self.assertEqual(validate_part(doc, "seq_slice_0000.json", 8, 5), expected)
 
     def test_validate_part_error_cap(self) -> None:
         doc = {"seq": [{"d": [1] * 8}] + [{"d": [1]}] * 30}
@@ -185,36 +185,36 @@ class TestValidatePart(unittest.TestCase):
 class TestValidateZipListing(unittest.TestCase):
     def test_validate_zip_listing_good(self) -> None:
         self.assertEqual(
-            validate_zip_listing([("meta.json", 10), ("seq_0001.json", 100)], 10, 1000), []
+            validate_zip_listing([("meta.json", 10), ("seq_slice_0000.json", 100)], 10, 1000), []
         )
 
     def test_validate_zip_listing_errors(self) -> None:
         cases = (
-            (([("seq_0001.json", 1)], 10, 100), ["zip: missing meta.json"]),
+            (([("seq_slice_0000.json", 1)], 10, 100), ["zip: missing meta.json"]),
             (([("meta.json", 1)], 10, 100), ["zip: no part files"]),
             (
-                ([("meta.json", 1), ("seq_0001.json", 1), ("../x.json", 1)], 10, 100),
+                ([("meta.json", 1), ("seq_slice_0000.json", 1), ("../x.json", 1)], 10, 100),
                 ["zip: unexpected entry '../x.json'"],
             ),
             (
-                ([("meta.json", 1), ("shows/seq_0001.json", 1)], 10, 100),
-                ["zip: unexpected entry 'shows/seq_0001.json'", "zip: no part files"],
+                ([("meta.json", 1), ("shows/seq_slice_0000.json", 1)], 10, 100),
+                ["zip: unexpected entry 'shows/seq_slice_0000.json'", "zip: no part files"],
             ),
             (
-                ([("meta.json", 1), ("seq_0001.json", 1), ("seq_0001.json", 1)], 10, 100),
+                ([("meta.json", 1), ("seq_slice_0000.json", 1), ("seq_slice_0000.json", 1)], 10, 100),
                 ["zip: duplicate entry names"],
             ),
             (
-                ([("meta.json", 1), ("seq_1.json", 1), ("seq_0001.json", 1)], 10, 100),
+                ([("meta.json", 1), ("seq_1.json", 1), ("seq_slice_0000.json", 1)], 10, 100),
                 ["zip: unexpected entry 'seq_1.json'"],
             ),
             (
-                ([("meta.json", 60), ("seq_0001.json", 50)], 10, 100),
+                ([("meta.json", 60), ("seq_slice_0000.json", 50)], 10, 100),
                 ["zip: uncompressed size 110 exceeds limit 100"],
             ),
             (
                 (
-                    [("meta.json", 1)] + [(f"seq_{i:04d}.json", 1) for i in range(1, 11)],
+                    [("meta.json", 1)] + [(f"seq_slice_{i:04d}.json", 1) for i in range(10)],
                     10,
                     100,
                 ),
