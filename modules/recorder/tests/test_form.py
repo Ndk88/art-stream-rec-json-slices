@@ -77,8 +77,7 @@ class TestFormPanel(unittest.TestCase):
         self.assertEqual(self.form.refresh(), {})
         self.assertEqual(
             self.form.summary_var.get(),
-            "128 chips/universe | 1 universes | stride 416 | 600 frames | 1 parts"
-            " | file: Installation_Sequence_v1.zip",
+            "128 chips/universe | 1 universes | stride 416 | 600 frames | 1 slices",
         )
         self.assertEqual(self.form.hint_var.get(), "0.0.0")
         self.form.vars["sequence_name"].set("")
@@ -87,7 +86,7 @@ class TestFormPanel(unittest.TestCase):
         self.assertEqual(self.form.hint_var.get(), "1.2.3")
         self.form.fps_choice.set("custom")
         self.assertEqual(self.form.error_labels["fps"].cget("text"), "numbers only")
-        self.assertEqual(self.form.summary_var.get(), "check the highlighted fields")
+        self.assertEqual(self.form.summary_var.get(), "Check the highlighted fields")
         self.form.vars["fps_custom"].set("44")
         self.assertEqual(self.form.error_labels["fps"].cget("text"), "")
         self.form.vars["sequence_name"].set("Back")

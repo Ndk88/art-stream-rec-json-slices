@@ -16,7 +16,7 @@
 | R12  | status panel layout                      | done   |
 | R13  | big buttons + state indicator            | done   |
 | R14  | output folder check + disk errors        | done   |
-| R15  | core: tips.py, slices wording, P/Sec     | todo   |
+| R15  | core: tips.py, slices wording, P/Sec     | done   |
 | R16  | form: tip column, output file name       | todo   |
 | R17  | status view: U labels, P/Sec, log times  | todo   |
 | R18  | app: colored buttons, state log, size    | todo   |
@@ -43,3 +43,4 @@
 2026-12-01: R12 done — status_view per ARCHITECTURE 11.3: 5-column table (universe/packets/lost/age/length) with N.S.U & Number labels, progress bar on top, status line, pannable table + log each with a vertical scrollbar, ignored-universes suffix on the status line, 4 new/updated unittest tests, full recorder suite of 92 tests all pass in ~4.7 s, 3 runs in a row.
 2026-12-01: R13 done — Big.TButton style (bold, +3 size, ▶/■/● symbol texts) + colored dot indicator with state word per ARCHITECTURE 11.4, 2 new unittest tests, full recorder suite of 94 tests all pass in ~5.0 s, 3 runs in a row.
 2026-12-01: R14 done — worker prepare_output_dir (mkdir + .write_test probe) checked in app.start_server, OSError in _record_step aborts the recording and the worker keeps listening (new message "error: recording lost: {exc}", Worker.is_alive), app._poll resets a dead worker ("server stopped unexpectedly", form unlocked), 5 new unittest tests, full recorder suite of 99 tests all pass in ~5.7 s, 3 runs in a row.
+2026-12-01: R15 done — new core/tips.py (output_file_name, FIELD_TIPS, field_tip), "slices" wording in fields.py, per-universe packets-per-second (PPS_WINDOW, arrivals) in assembler.py, 6 new unittest tests, full recorder suite of 106 tests all pass in ~5.7 s.

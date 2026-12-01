@@ -110,9 +110,18 @@ class TestAssembler(unittest.TestCase):
         asm.on_packet(pkt(5, b"\x41" * 10), 2.0)
         asm.on_packet(pkt(5, b"\x42" * 12), 3.0)
         status = asm.universe_status(3.5)
-        self.assertEqual(status[0], UniverseStatus(5, 2, 0, 0.5, 12))
-        self.assertEqual(status[1], UniverseStatus(6, 0, 0, None, 0))
+        self.assertEqual(status[0], UniverseStatus(5, 2, 0, 0.5, 12, 1.0))
+        self.assertEqual(status[1], UniverseStatus(6, 0, 0, None, 0, 0.0))
         self.assertEqual([s.port_address for s in status], [5, 6, 7])
+
+    def test_pps(self):
+        asm = self.make()
+        for i in range(60):
+            asm.on_packet(pkt(5, b"\x41" * 10), 10.0 + i / 60)
+        self.assertEqual(asm.universe_status(10.99)[0].pps, 60.0)
+        self.assertEqual(asm.universe_status(11.505)[0].pps, 29.0)
+        self.assertEqual(asm.universe_status(12.0)[0].pps, 0.0)
+        self.assertEqual(asm.universe_status(12.0)[0].packets, 60)
 
     def test_reset_counters(self):
         asm = self.make()

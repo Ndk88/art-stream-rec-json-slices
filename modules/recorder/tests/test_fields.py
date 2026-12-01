@@ -136,7 +136,7 @@ class TestValidateForm(unittest.TestCase):
         values = good()
         values["duration_s"] = "10000"
         values["part_seconds"] = "1"
-        self.assertEqual(validate_form(values), {"part_seconds": "more than 9999 parts"})
+        self.assertEqual(validate_form(values), {"part_seconds": "more than 9999 slices"})
 
     def test_missing_key(self):
         values = good()
@@ -198,8 +198,7 @@ class TestSummaryLine(unittest.TestCase):
     def test_summary(self):
         self.assertEqual(
             summary_line(good()),
-            "128 chips/universe | 1 universes | stride 416 | 600 frames | 1 parts"
-            " | file: Installation_Sequence_v1.zip",
+            "128 chips/universe | 1 universes | stride 416 | 600 frames | 1 slices",
         )
         values = good()
         values["chips"] = "300"
@@ -207,17 +206,16 @@ class TestSummaryLine(unittest.TestCase):
         values["part_seconds"] = "60"
         self.assertEqual(
             summary_line(values),
-            "128 chips/universe | 3 universes | stride 1200 | 9000 frames | 3 parts"
-            " | file: Installation_Sequence_v1.zip",
+            "128 chips/universe | 3 universes | stride 1200 | 9000 frames | 3 slices",
         )
         values["duration_s"] = "0"
         self.assertEqual(
             summary_line(values),
-            "128 chips/universe | 3 universes | stride 1200 | manual stop | 3600 frames per part"
-            " | file: Installation_Sequence_v1.zip",
+            "128 chips/universe | 3 universes | stride 1200 | manual stop"
+            " | 3600 frames per slice",
         )
         values["fps"] = ""
-        self.assertEqual(summary_line(values), "check the highlighted fields")
+        self.assertEqual(summary_line(values), "Check the highlighted fields")
 
     def test_text_error_keeps_summary(self):
         values = good()
@@ -241,17 +239,6 @@ class TestSummaryLine(unittest.TestCase):
         self.assertEqual(validate_form(values), {"installation_name": "max 40 characters"})
         values["chips_tag"] = "z" * 60
         self.assertEqual(validate_form(values), {"installation_name": "max 40 characters"})
-
-    def test_summary_file_name(self):
-        values = good()
-        values["installation_name"] = "Crystal Links Model 1"
-        values["sequence_name"] = "Random Loop!"
-        values["sequence_version"] = "12"
-        self.assertTrue(
-            summary_line(values).endswith(" | file: Crystal_Links_Model_1_Random_Loop_v12.zip")
-        )
-        values["sequence_version"] = "0"
-        self.assertNotIn("file:", summary_line(values))
 
 
 if __name__ == "__main__":

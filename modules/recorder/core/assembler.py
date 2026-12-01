@@ -4,10 +4,19 @@ Pure logic: no sockets, no time calls, no printing. Time always comes
 in as `now`.
 """
 
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 
 from common.format import Layout
 from common.protocol import OP_DMX, ArtDmxPacket
+
+PPS_WINDOW: float = 1.0
+
+
+def _prune(arrivals: deque[float], now: float) -> None:
+    """Drop arrival times that fell out of the last PPS_WINDOW seconds."""
+    while arrivals and arrivals[0] <= now - PPS_WINDOW:
+        arrivals.popleft()
 
 
 def sequence_gap(prev: int, cur: int) -> int:
@@ -37,6 +46,7 @@ class UniverseTrack:
     packets: int = 0
     lost: int = 0
     last_seen: float | None = None  # `now` of the newest packet
+    arrivals: deque[float] = field(default_factory=deque)  # `now` of recent packets
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +58,7 @@ class UniverseStatus:
     lost: int
     age: float | None  # now - last_seen, None if never received
     length: int  # len(data) of the newest packet
+    pps: float = 0.0  # packets per second over the last second
 
 
 class FrameAssembler:
@@ -91,6 +102,8 @@ class FrameAssembler:
         track.data = packet.data
         track.last_seen = now
         track.packets += 1
+        track.arrivals.append(now)
+        _prune(track.arrivals, now)
         self._pending.discard(packet.port_address)
         self._stale.discard(packet.port_address)
         if not self._pending:
@@ -142,8 +155,10 @@ class FrameAssembler:
         for port in self._ports:
             track = self._tracks[port]
             age = None if track.last_seen is None else now - track.last_seen
+            _prune(track.arrivals, now)
+            pps = len(track.arrivals) / PPS_WINDOW
             status.append(
-                UniverseStatus(port, track.packets, track.lost, age, len(track.data))
+                UniverseStatus(port, track.packets, track.lost, age, len(track.data), pps)
             )
         return status
 

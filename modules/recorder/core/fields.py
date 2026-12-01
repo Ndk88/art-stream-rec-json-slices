@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from common.format import MAX_NAME_LENGTH, Layout, ShowInfo, make_layout, zip_base_name
+from common.format import MAX_NAME_LENGTH, Layout, ShowInfo, make_layout
 
 # --- constants -------------------------------------------------------------
 
@@ -179,7 +179,7 @@ def validate_form(values: Mapping[str, str]) -> dict[str, str]:
         duration_s = int(values["duration_s"])
         part_seconds = int(values["part_seconds"])
         if math.ceil(duration_s / part_seconds) > MAX_PARTS:
-            errors["part_seconds"] = "more than 9999 parts"
+            errors["part_seconds"] = "more than 9999 slices"
 
     return errors
 
@@ -224,7 +224,7 @@ def summary_line(values: Mapping[str, str]) -> str:
     """One-line calculated summary for the form (or a hint to fix errors)."""
     errors = validate_form(values)
     if any(key in errors for key in (*LAYOUT_KEYS, "fps", "duration_s", "part_seconds")):
-        return "check the highlighted fields"
+        return "Check the highlighted fields"
 
     layout = make_layout(
         int(values["chips"]),
@@ -233,24 +233,14 @@ def summary_line(values: Mapping[str, str]) -> str:
         int(values["chips_per_universe"]),
     )
     fps = int(values["fps"])
-    per_part = int(values["part_seconds"]) * fps
+    per_slice = int(values["part_seconds"]) * fps
     head = (
         f"{layout.chips_per_universe} chips/universe | "
         f"{layout.universes} universes | stride {layout.stride}"
     )
     duration_s = int(values["duration_s"])
     if duration_s == 0:
-        line = f"{head} | manual stop | {per_part} frames per part"
-    else:
-        frames = duration_s * fps
-        line = f"{head} | {frames} frames | {math.ceil(frames / per_part)} parts"
-    name_keys = ("installation_name", "sequence_name", "sequence_version")
-    if not any(key in errors for key in name_keys):
-        base = zip_base_name(
-            values["installation_name"],
-            values["sequence_name"],
-            int(values["sequence_version"]),
-        )
-        return f"{line} | file: {base}.zip"
-    return line
+        return f"{head} | manual stop | {per_slice} frames per slice"
+    frames = duration_s * fps
+    return f"{head} | {frames} frames | {math.ceil(frames / per_slice)} slices"
 
