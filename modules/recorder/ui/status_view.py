@@ -1,4 +1,4 @@
-"""Status panel for the recorder (R08, layout R12, labels and log times R17).
+"""Status panel for the recorder (R08, layout R12, labels and log times R17, bar R20).
 
 The pure functions hold all text formatting; the widget only displays their
 results. The UI never touches the worker or the assembler directly: it
@@ -11,7 +11,10 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from recorder.core.assembler import UniverseStatus
-from recorder.core.worker import WorkerStatus
+from recorder.core.worker import (STATE_ARMED, STATE_RECORDING, STATE_SAVING,
+                                  WorkerStatus)
+from recorder.ui.progress_bar import (OUTCOME_FAILED, OUTCOME_SAVED, ProgressBar,
+                                      bar_view)
 
 COLUMNS: tuple[str, ...] = ("universe", "packets", "pps", "lost", "age", "length")
 HEADINGS: tuple[str, ...] = ("Universe", "Packets", "P/Sec", "Lost",
@@ -21,6 +24,10 @@ STALE_AFTER: float = 1.0
 MAX_LOG_LINES: int = 500
 MAX_IGNORED_SHOWN: int = 4
 LOG_COLORS: dict[str, str] = {"error": "#c62828", "success": "#2e7d32"}
+WARNING_COLOR: str = "#e65100"          # orange: ignored universes
+STOPPED_LINE: str = "server stopped"
+STATE_TEXT: dict[str, str] = {"listening": "server listening", "armed": "record armed"}
+RECORD_STATES: tuple[str, ...] = (STATE_ARMED, STATE_RECORDING, STATE_SAVING)
 
 
 def universe_label(port_address: int) -> str:
@@ -57,13 +64,13 @@ def log_kind(line: str) -> str:
 
 
 def ignored_text(ports: tuple[int, ...]) -> str:
-    """Status-line suffix listing up to MAX_IGNORED_SHOWN ignored universes."""
+    """Orange line listing up to MAX_IGNORED_SHOWN ignored universes."""
     if not ports:
         return ""
     labels = ", ".join(universe_label(p) for p in ports[:MAX_IGNORED_SHOWN])
     if len(ports) > MAX_IGNORED_SHOWN:
         labels += f" (+{len(ports) - MAX_IGNORED_SHOWN} more)"
-    return f" | ignored universes: {labels}"
+    return f"Ignored universes (not in the layout): {labels}"
 
 
 def status_line(s: WorkerStatus) -> str:
@@ -72,30 +79,41 @@ def status_line(s: WorkerStatus) -> str:
     frames_text = f"{s.frames}/{s.target_frames}" if s.target_frames else str(s.frames)
     missing = s.counters.get("missing_frames", 0)
     lost = s.counters.get("lost_packets", 0)
-    return (f"{s.state} | frames {frames_text} ({seconds:.1f} s) | missing {missing}"
-            f" | lost {lost} | packets {s.packets} | invalid {s.invalid}"
-            f"{ignored_text(s.ignored)}")
+    state = STATE_TEXT.get(s.state, s.state)
+    return (f"{state} | frames {frames_text} ({seconds:.1f} s) | missing {missing}"
+            f" | lost {lost} | packets {s.packets} | invalid {s.invalid}")
 
 
-def progress_percent(s: WorkerStatus) -> float:
-    """Recorded progress in percent (0.0 without a target, capped at 100.0)."""
-    if s.target_frames <= 0:
-        return 0.0
-    return min(100.0, 100.0 * s.frames / s.target_frames)
+def saved_name(line: str) -> str:
+    """The file name of a ``saved: <path>`` log line."""
+    path = line.removeprefix("saved:").strip()
+    return path.replace("\\", "/").rsplit("/", 1)[-1]
 
 
 class StatusView(ttk.Frame):
-    """Progress bar, status line, and a pannable table + message log."""
+    """Progress bar, status line, ignored line, and a pannable table + log."""
 
     def __init__(self, master: tk.Misc) -> None:
         super().__init__(master)
-        self.progress = ttk.Progressbar(self, maximum=100.0)
+        self.outcome: tuple[str, str] | None = None     # last save outcome
+        self._state: str = ""                            # last state given to show()
+        self.progress = ProgressBar(self)
         self.progress.pack(fill="x", padx=4, pady=(4, 2))
-        self.line_var = tk.StringVar(self, value="stopped")
+        self.line_var = tk.StringVar(self, value=STOPPED_LINE)
         self.line_label = ttk.Label(self, textvariable=self.line_var)
         self.line_label.bind("<Configure>",
                              lambda event: self.line_label.configure(wraplength=event.width))
         self.line_label.pack(fill="x", padx=6)
+        self.ignored_font = tkfont.nametofont("TkDefaultFont").copy()   # keep referenced!
+        self.ignored_font.configure(weight="bold")
+        self.ignored_var = tk.StringVar(self, value="")
+        self.ignored_label = ttk.Label(self, textvariable=self.ignored_var,
+                                       foreground=WARNING_COLOR, font=self.ignored_font)
+        self.ignored_label.bind("<Configure>",
+                                lambda event: self.ignored_label.configure(wraplength=event.width))
+        self._anchor = ttk.Frame(self, height=1)
+        self._anchor.pack(fill="x")
+        # the ignored line is packed with before=self._anchor, so it always sits under line_label
 
         self.paned = ttk.PanedWindow(self, orient="vertical")
         self.paned.pack(fill="both", expand=True, padx=4, pady=2)
@@ -125,8 +143,16 @@ class StatusView(ttk.Frame):
         self.paned.add(table_box, weight=3)
         self.paned.add(log_box, weight=1)
 
+    def _show_ignored(self, text: str) -> None:
+        """Show or hide the orange ignored-universes line."""
+        self.ignored_var.set(text)
+        if text and self.ignored_label.winfo_manager() == "":
+            self.ignored_label.pack(fill="x", padx=6, before=self._anchor)
+        elif not text and self.ignored_label.winfo_manager() != "":
+            self.ignored_label.pack_forget()
+
     def show(self, s: WorkerStatus) -> None:
-        """Update the table, the status line and the progress bar."""
+        """Update the table, the status line, the ignored line and the bar."""
         rows = [universe_row(u) for u in s.universes]
         existing = self.table.get_children()
         if len(rows) != len(existing):
@@ -137,11 +163,28 @@ class StatusView(ttk.Frame):
             for item, row in zip(existing, rows):
                 self.table.item(item, values=row)
         self.line_var.set(status_line(s))
-        self.progress.configure(value=progress_percent(s))
+        self._show_ignored(ignored_text(s.ignored))
+        if s.state == STATE_ARMED:
+            self.outcome = None      # a new recording starts
+        self._state = s.state
+        self.progress.set_view(bar_view(s, self.outcome))
+
+    def clear(self) -> None:
+        """Reset the panel to the server-stopped look; the log stays."""
+        self.table.delete(*self.table.get_children())
+        self.line_var.set(STOPPED_LINE)
+        self._show_ignored("")
+        self.outcome = None
+        self._state = ""
+        self.progress.set_view(bar_view(None, None))
 
     def log(self, line: str) -> None:
         """Append one stamped, coloured log line; keep at most MAX_LOG_LINES."""
         kind = log_kind(line)
+        if kind == "success":
+            self.outcome = (OUTCOME_SAVED, saved_name(line))
+        elif kind == "error" and self._state in RECORD_STATES:
+            self.outcome = (OUTCOME_FAILED, "see the log")
         tags = () if kind == "normal" else (kind,)
         self.log_text.configure(state="normal")
         self.log_text.insert("end", f"{log_stamp(datetime.now())} {line}\n", tags)
