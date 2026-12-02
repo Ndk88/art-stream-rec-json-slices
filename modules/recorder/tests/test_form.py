@@ -9,6 +9,7 @@ from recorder.core.fields import DEFAULTS
 from recorder.core.tips import FIELD_TIPS
 from recorder.ui.form import (
     FormPanel,
+    POINTER,
     SUMMARY_WRAP,
     TIP_ERROR_STYLE,
     TIP_STYLE,
@@ -192,6 +193,18 @@ class TestFormPanel(unittest.TestCase):
         self.assertEqual(str(self.form.entries["fps_custom"].cget("state")), "disabled")
         self.form.fps_choice.set("custom")
         self.assertEqual(str(self.form.entries["fps_custom"].cget("state")), "normal")
+
+    def test_pointer_cursor(self) -> None:
+        widgets = (*self.form._radios, *self.form._checkboxes, self.form._browse_button)
+        for widget in widgets:
+            self.assertEqual(str(widget.cget("cursor")), POINTER)
+        self.assertEqual(str(self.form._loop_blend_check.cget("cursor")), "")
+        self.form.set_locked(True)
+        for widget in widgets:
+            self.assertEqual(str(widget.cget("cursor")), "")
+        self.form.set_locked(False)
+        for widget in widgets:
+            self.assertEqual(str(widget.cget("cursor")), POINTER)
 
 
 class TestCapitalize(unittest.TestCase):

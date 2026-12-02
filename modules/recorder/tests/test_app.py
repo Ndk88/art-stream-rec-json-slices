@@ -16,6 +16,7 @@ from recorder.tests.test_worker import Sender
 from recorder.ui.app import (
     BUTTON_COLORS,
     LOCKED,
+    POINTER,
     READY,
     RECORD_START_TEXT,
     RECORD_STOP_TEXT,
@@ -144,9 +145,13 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(str(self.app.server_button.cget("state")), "normal")
         self.assertEqual(len(self.app.status_view.table.get_children()), 2)
+        self.assertEqual(self.app.status_view.progress.text(), "Saved: App_Test_Run_v1.zip")
         self.app.stop_server()
         self.assertIsNone(self.app.worker)
         self.assertFalse(self.app.form.locked)
+        self.assertEqual(self.app.status_view.table.get_children(), ())
+        self.assertEqual(self.app.status_view.line_var.get(), "server stopped")
+        self.assertEqual(self.app.status_view.progress.text(), "")
         self.assertEqual(self.log()[-2:], ["stopped", "state: stopped"])
         states = [l for l in self.log() if l.startswith("state: ")]
         self.assertEqual(states[0], "state: listening")
@@ -201,6 +206,28 @@ class AppTests(unittest.TestCase):
         self.assertIn("server stopped unexpectedly", self.log())
         self.assertFalse(self.app.form.locked)
         self.assertEqual(self.app.server_button.cget("text"), SERVER_START_TEXT)
+        self.assertEqual(self.app.status_view.table.get_children(), ())
+        self.assertEqual(self.app.status_view.line_var.get(), "server stopped")
+
+    def test_hover(self) -> None:
+        button = self.app.server_button
+        self.assertNotEqual(button.bind("<Enter>"), "")
+        self.assertNotEqual(button.bind("<Leave>"), "")
+        self.assertEqual(self.color(button), BUTTON_COLORS[READY][0])
+        self.app._hover(button, True)
+        self.assertEqual(self.color(button), BUTTON_COLORS[READY][1])
+        self.app._update_buttons()
+        self.assertEqual(self.color(button), BUTTON_COLORS[READY][1])
+        self.app._hover(button, False)
+        self.assertEqual(self.color(button), BUTTON_COLORS[READY][0])
+        self.app._hover(self.app.record_button, True)
+        self.assertEqual(self.color(self.app.record_button), BUTTON_COLORS[LOCKED][0])
+
+    def test_cursor(self) -> None:
+        self.assertEqual(str(self.app.server_button.cget("cursor")), POINTER)
+        self.assertEqual(str(self.app.record_button.cget("cursor")), "")
+        self.app.form.vars["sequence_name"].set("")
+        self.assertEqual(str(self.app.server_button.cget("cursor")), "")
 
 
 if __name__ == "__main__":

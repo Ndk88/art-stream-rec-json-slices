@@ -22,7 +22,7 @@
 | R18  | app: colored buttons, state log, size    | done   |
 | R19  | progress_bar.py: canvas bar with text    | done   |
 | R20  | status view: bar, ignored line, clear    | done   |
-| R21  | app + form: hover, hand cursor, clear    | todo   |
+| R21  | app + form: hover, hand cursor, clear    | done   |
 
 ## Notes
 
@@ -53,3 +53,4 @@
 2026-12-01 Review fix (reviewer): form.py — fps_custom entry width=5 (the default 20 made the "Show" input column wider, the tip column was not one line); column 0 minsize from a probe label (Post-processing tip was 2 px left); test_form: added the required test_labels and test_fps_row (+ width 5) and test_tip_column_aligned.
 2026-12-02: R19 done — new ui/progress_bar.py per ARCHITECTURE 13.1 (BarView/EMPTY, bar_view, pulse_span, ProgressBar canvas widget with pulse animation), 14 new unittest tests, full recorder suite of 130 tests all pass in ~6.6 s, 3 runs in a row.
 2026-12-02: R20 done — status_view.py per ARCHITECTURE 13.2 (ProgressBar instead of ttk.Progressbar via bar_view, state words + "server stopped" line, orange bold ignored-universes line under the status line, saved_name, outcome set in log, clear()), progress_percent deleted, 4 new/updated unittest tests, full recorder suite of 135 tests all pass in ~6.7 s, 3 runs in a row.
+2026-12-02: R21 done — app.py per ARCHITECTURE 13.3 (hover colors via <Enter>/<Leave> + _hover, _paint early-return keeps the hover color, POINTER cursor, status_view.clear() on stop_server and dead worker, _poll_once logs before show) and form.py (POINTER cursor on checkboxes, FPS radios and Browse, cleared while locked), 3 new/updated unittest tests, full recorder suite of 138 tests all pass in ~6.9 s, 3 runs in a row.

@@ -34,10 +34,11 @@ RECORD_START_TEXT: str = "Start record"
 RECORD_STOP_TEXT: str = "Stop record"
 READY, STOP, LOCKED = "ready", "stop", "locked"
 BUTTON_COLORS: dict[str, tuple[str, str]] = {  # kind -> (background, background under the mouse)
-    READY: ("#2e7d32", "#388e3c"),    # green: can be started
-    STOP: ("#c62828", "#d32f2f"),     # red: running, press to stop
+    READY: ("#2e7d32", "#43a047"),    # green: can be started
+    STOP: ("#c62828", "#e53935"),     # red: running, press to stop
     LOCKED: ("#9e9e9e", "#9e9e9e"),   # grey: not available now
 }
+POINTER: str = "hand2"
 BUTTON_WIDTH: int = 14
 WINDOW_SIZE: tuple[int, int] = (1600, 950)
 
@@ -121,6 +122,7 @@ class RecorderApp:
             self._poll_once()
             self.worker = None
         self.form.set_locked(False)
+        self.status_view.clear()
         self._update_buttons()
 
     def toggle_record(self) -> None:
@@ -157,6 +159,7 @@ class RecorderApp:
             self.worker = None
             self.form.set_locked(False)
             self.status_view.log("server stopped unexpectedly")
+            self.status_view.clear()
             self._update_buttons()
         self._poll_id = self.root.after(POLL_MS, self._poll)
 
@@ -165,9 +168,9 @@ class RecorderApp:
         if self.worker is None:
             return
         status = self.worker.status()
-        self.status_view.show(status)
         for line in self.worker.take_messages():
             self.status_view.log(line)
+        self.status_view.show(status)
         self._update_buttons(status.state)
 
     def _update_buttons(self, state: str | None = None) -> None:
@@ -202,7 +205,7 @@ class RecorderApp:
 
     def _make_button(self, parent: tk.Misc, text: str, command: Callable[[], None]) -> tk.Button:
         """Create a classic tk.Button (ttk buttons cannot be colored on Windows)."""
-        return tk.Button(
+        button = tk.Button(
             parent,
             text=text,
             command=command,
@@ -214,14 +217,28 @@ class RecorderApp:
             padx=10,
             pady=6,
         )
+        button.kind = ""  # not painted yet
+        button.bind("<Enter>", lambda event: self._hover(button, True))
+        button.bind("<Leave>", lambda event: self._hover(button, False))
+        return button
+
+    def _hover(self, button: tk.Button, inside: bool) -> None:
+        """Lighten (or restore) a READY/STOP button under the mouse."""
+        kind = button.kind
+        if kind in (READY, STOP):
+            button.configure(background=BUTTON_COLORS[kind][1] if inside else BUTTON_COLORS[kind][0])
 
     def _paint(self, button: tk.Button, text: str, kind: str) -> None:
-        """Set the button text and its ready/stop/locked colors."""
+        """Set the button text, its ready/stop/locked colors and the cursor."""
+        if button.kind == kind and str(button.cget("text")) == text:
+            return  # a repaint must not remove the hover color
         background, active = BUTTON_COLORS[kind]
+        button.kind = kind
         button.configure(
             text=text,
             background=background,
             activebackground=active,
             activeforeground="white",
             state="disabled" if kind == LOCKED else "normal",
+            cursor="" if kind == LOCKED else POINTER,
         )

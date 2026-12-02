@@ -32,6 +32,7 @@ TIP_STYLE: str = "Tip.TLabel"
 TIP_ERROR_STYLE: str = "TipError.TLabel"
 TIP_BACKGROUND: str = "#e6e8ef"
 TIP_COLOR: str = "#455a64"
+POINTER: str = "hand2"
 SECTIONS = (                       # (title, ((key, label, kind), ...)), in this order
     ("Show", (("installation_name", "Installation name", NAME), ("chips_tag", "Chips tag", TEXT),
               ("chips", "Chips count", DIGITS), ("sequence_name", "Sequence name", NAME),
@@ -124,7 +125,8 @@ class FormPanel(ttk.Frame):
 
     def _check(self, block: ttk.LabelFrame, row: int, key: str, text: str) -> ttk.Checkbutton:
         """Checkbox in column 0 spanning the input column."""
-        check = ttk.Checkbutton(block, text=text, variable=self.vars[key], onvalue="1", offvalue="0")
+        check = ttk.Checkbutton(block, text=text, variable=self.vars[key], onvalue="1",
+                                offvalue="0", cursor=POINTER)
         check.grid(row=row, column=0, columnspan=2, sticky="w")
         self._checkboxes.append(check)
         return check
@@ -150,7 +152,7 @@ class FormPanel(ttk.Frame):
         box.grid(row=row, column=1, sticky="we")
         for choice in (*FPS_PRESETS, FPS_CUSTOM):
             radio = ttk.Radiobutton(box, text=choice.capitalize(), value=choice,
-                                    variable=self.fps_choice)
+                                    variable=self.fps_choice, cursor=POINTER)
             radio.pack(side="left", padx=(0, 6))
             self._radios.append(radio)
         entry = ttk.Entry(box, textvariable=self.vars["fps_custom"], width=5)  # small minimum
@@ -180,7 +182,7 @@ class FormPanel(ttk.Frame):
         entry = ttk.Entry(block, textvariable=self.vars["output_dir"], width=ENTRY_WIDTH)
         entry.grid(row=0, column=1, sticky="we", pady=1)
         self.entries["output_dir"] = entry
-        self._browse_button = ttk.Button(block, text="Browse...", command=self._browse)
+        self._browse_button = ttk.Button(block, text="Browse...", command=self._browse, cursor=POINTER)
         self._browse_button.grid(row=0, column=2, sticky="w", padx=(8, 0))
         self._label(block, 1, "Output file name")
         ttk.Label(block, textvariable=self.output_name_var).grid(row=1, column=1, columnspan=2,
@@ -260,7 +262,7 @@ class FormPanel(ttk.Frame):
         for entry in self.entries.values():
             entry.configure(state=state)
         for widget in (*self._checkboxes, *self._radios, self._browse_button):
-            widget.configure(state=state)
+            widget.configure(state=state, cursor="" if locked else POINTER)
         self._loop_blend_check.configure(state="disabled")
         if not locked:
             self._apply_fps_custom_state()
