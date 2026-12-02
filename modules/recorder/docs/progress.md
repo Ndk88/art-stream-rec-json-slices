@@ -20,7 +20,7 @@
 | R16  | form: tip column, output file name       | done   |
 | R17  | status view: U labels, P/Sec, log times  | done   |
 | R18  | app: colored buttons, state log, size    | done   |
-| R19  | progress_bar.py: canvas bar with text    | todo   |
+| R19  | progress_bar.py: canvas bar with text    | done   |
 | R20  | status view: bar, ignored line, clear    | todo   |
 | R21  | app + form: hover, hand cursor, clear    | todo   |
 
@@ -51,3 +51,4 @@
 2026-12-01: R17 done — status_view.py per ARCHITECTURE 12.3: 6-column table (universe/packets/pps/lost/age/length) with "N.S.U (U{p})" labels and a "P/Sec" column (f"{pps:.0f}"), self.line_label with a <Configure> wraplength bind, log_text with TkDefaultFont/wrap="none"/LOG_COLORS tags, log_stamp ("[HH:MM:SS:mmm]") + log_kind (error/success/normal) + StatusView.messages() (log without stamps), 4 new/updated unittest tests (test_pps_default, test_stamp, test_kind, test_log_colors), full recorder suite of 113 tests all pass in ~5.6 s.
 2026-12-01: R18 done — app.py per ARCHITECTURE 12.4: classic tk.Button with BUTTON_COLORS ready/stop/locked (green/red/grey) via _make_button/_paint, indicator dot + state word + BUTTON_STYLE removed, "state: ..." logged once per change (_log_state, initial "stopped" not logged), initial_geometry (1600x950 capped by screen) set via root.geometry, 2 new unittest tests (test_initial_geometry, test_button_colors), 2 indicator tests deleted, full recorder suite of 113 tests all pass in ~5.7 s, 3 runs in a row.
 2026-12-01 Review fix (reviewer): form.py — fps_custom entry width=5 (the default 20 made the "Show" input column wider, the tip column was not one line); column 0 minsize from a probe label (Post-processing tip was 2 px left); test_form: added the required test_labels and test_fps_row (+ width 5) and test_tip_column_aligned.
+2026-12-02: R19 done — new ui/progress_bar.py per ARCHITECTURE 13.1 (BarView/EMPTY, bar_view, pulse_span, ProgressBar canvas widget with pulse animation), 14 new unittest tests, full recorder suite of 130 tests all pass in ~6.6 s, 3 runs in a row.
