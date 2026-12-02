@@ -163,8 +163,8 @@ class TestFormPanel(unittest.TestCase):
     def test_labels(self) -> None:
         texts = [str(w.cget("text")) for block in self.form.winfo_children()
                  for w in block.winfo_children() if isinstance(w, ttk.Label)]
-        for text in ("Duration (sec.)", "Slice Size (sec.)", "Start universe",
-                     "Chips per universe", "Output file name"):
+        for text in ("Duration (sec.)", "Slice Size (sec.)", "Start Universe",
+                     "Chips Per Universe", "Output file name"):
             self.assertIn(text, texts)
         for text in texts:
             self.assertNotIn("(0=", text)
