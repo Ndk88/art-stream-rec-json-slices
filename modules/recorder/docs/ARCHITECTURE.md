@@ -28,6 +28,7 @@ modules/recorder/
     __init__.py            empty
     form.py                R07  input fields, calculated line, highlighting
     status_view.py         R08  universe table, counters, progress
+    progress_bar.py        R19  canvas progress bar with text and activity
     app.py                 R09  main window, buttons, wiring
   tests/
     __init__.py            empty
@@ -643,7 +644,7 @@ Behaviour:
   `__init__` has finished, then store the argument. (The app's callback reads `app.form`,
   which does not exist yet while the form is being built.)
 
-### 10.2 ui/status_view.py (R08; REPLACED by 11.3 and 12.3)
+### 10.2 ui/status_view.py (R08; REPLACED by 11.3, 12.3 and 13.2)
 
 ```python
 COLUMNS = ("universe", "port", "packets", "lost", "age", "length")
@@ -1129,7 +1130,7 @@ return errors
 `grid_remove()` hides a widget but remembers its grid options; `grid()` without arguments
 shows it again at the same place. `widget.grid_info()` is `{}` while it is hidden.
 
-### 12.3 Status panel (R17: status_view.py) — changes 11.3
+### 12.3 Status panel (R17: status_view.py) — changes 11.3; changed again by 13.2
 
 ```python
 from datetime import datetime
@@ -1169,7 +1170,7 @@ Widget changes:
   `[line.split("] ", 1)[1] if line.startswith("[") else line for line in self.log_lines()]`.
   Tests and checks compare `messages()`.
 
-### 12.4 Window and buttons (R18: app.py) — replaces 11.4
+### 12.4 Window and buttons (R18: app.py) — replaces 11.4; hover/cursor/clear: 13.3
 
 REMOVE: `BUTTON_STYLE`, `INDICATOR_SIZE`, `STATE_COLORS`, `indicator_color`, the Canvas
 (`indicator`, `_dot`), `state_var` and its label, `_show_state`, the `ttk.Style` button setup,
@@ -1226,3 +1227,169 @@ _log_state(state):
 `RECORDING_STATES = (STATE_ARMED, STATE_RECORDING)`.) The log therefore shows
 "state: listening", "state: armed", "state: recording", "state: saving", ... once per change;
 the very first "stopped" is not logged.
+
+## 13. Progress bar, warnings, hover (R19 - R21)
+
+After the first real recording from TouchDesigner (2026-12-02, 14 universes, no losses) the
+user asked for UI changes. Approved from screenshots of a reference build. Section 13 wins
+over sections 10 - 12 where they differ.
+
+- the progress bar shows activity and a text in EVERY state, also for Duration = 0;
+- ignored universes: own line under the status line, orange and bold;
+- Stop server clears the table; the status line says "server stopped" / "server listening";
+- hand cursor over every clickable widget; the colored buttons get lighter under the mouse.
+
+### 13.1 ui/progress_bar.py (NEW, R19)
+
+The ttk Progressbar cannot change its color on Windows and cannot show text, so the bar is
+a `tk.Canvas`. A pure function decides WHAT is shown; the widget only draws it.
+
+```python
+import tkinter as tk
+from dataclasses import dataclass
+from recorder.core.worker import (STATE_ARMED, STATE_LISTENING, STATE_RECORDING,
+                                  STATE_SAVING, WorkerStatus)
+
+BAR_HEIGHT: int = 26
+TRACK_COLOR: str = "#e0e0e0"
+TEXT_COLOR: str = "#212121"
+BAR_COLORS: dict[str, str] = {
+    "armed": "#ffca28",      # amber: waiting for Art-Net
+    "recording": "#66bb6a",  # green: recording
+    "saving": "#64b5f6",     # blue: writing the zip
+    "saved": "#81c784",      # light green: done
+    "failed": "#e57373",     # light red: not saved
+}
+PULSE_WIDTH: float = 0.2     # part of the bar width
+PULSE_PERIOD: float = 1.6    # seconds for one left-right-left cycle
+ANIMATION_MS: int = 40
+OUTCOME_SAVED, OUTCOME_FAILED = "saved", "failed"
+
+@dataclass(frozen=True, slots=True)
+class BarView:
+    mode: str                # "empty" | "fill" | "pulse"
+    fraction: float = 0.0    # 0..1, only for "fill"
+    color: str = ""
+    text: str = ""
+
+EMPTY: BarView = BarView("empty")
+```
+
+`bar_view(status: WorkerStatus | None, outcome: tuple[str, str] | None) -> BarView`
+(status None = server stopped; outcome = (OUTCOME_SAVED, file name) or
+(OUTCOME_FAILED, reason) of the last recording). `seconds = frames / fps` (0.0 if fps is 0).
+Checked in this order:
+| condition | result |
+|---|---|
+| status is None | `EMPTY` |
+| state armed | `BarView("pulse", color=BAR_COLORS["armed"], text="Waiting for Art-Net...")` |
+| state recording, target_frames > 0 | `fraction = min(1.0, frames / target_frames)`, `total = target_frames / fps`; `BarView("fill", fraction, BAR_COLORS["recording"], f"Recording {seconds:.1f} / {total:.1f} s  ({fraction * 100:.0f}%)")` |
+| state recording, target_frames == 0 | `BarView("pulse", color=BAR_COLORS["recording"], text=f"Recording {seconds:.1f} s  (manual stop)")` |
+| state saving | `BarView("pulse", color=BAR_COLORS["saving"], text="Saving...")` |
+| state listening and outcome saved | `BarView("fill", 1.0, BAR_COLORS["saved"], f"Saved: {name}")` |
+| state listening and outcome failed | `BarView("fill", 1.0, BAR_COLORS["failed"], f"Not saved: {reason}")` |
+| anything else | `BarView("empty", text="Ready to record")` |
+(Two spaces before the "(" in the recording texts.)
+
+`pulse_span(t: float, width: int) -> tuple[int, int]` — x0, x1 of the sliding block:
+```
+block = int(width * PULSE_WIDTH)
+phase = (t % PULSE_PERIOD) / PULSE_PERIOD                  # 0..1
+position = 2 * phase if phase < 0.5 else 2 - 2 * phase     # 0..1..0
+x0 = int((width - block) * position); return x0, x0 + block
+```
+(width 500: t 0.0 -> (0, 100), t 0.4 -> (200, 300), t 0.8 -> (400, 500), t 1.6 -> (0, 100).)
+
+`class ProgressBar(tk.Canvas)`:
+- `__init__(master)`: `super().__init__(master, height=BAR_HEIGHT, background=TRACK_COLOR,
+  highlightthickness=0, borderwidth=0)`; `self.view = EMPTY`;
+  `self._block = self.create_rectangle(0, 0, 0, 0, width=0)`;
+  `self._text = self.create_text(0, 0, fill=TEXT_COLOR, text="")` (created AFTER the block,
+  so the text is on top); `self._t = 0.0`; `self._after_id: str | None = None`;
+  `self.bind("<Configure>", lambda event: self._draw())`.
+- `set_view(view)`: return at once if `view == self.view`. Else store it; if the new mode is
+  "pulse" and `_after_id is None`: `_after_id = self.after(ANIMATION_MS, self._animate)`;
+  if the mode is not "pulse" and `_after_id` is set: `after_cancel` it and set None;
+  then `_draw()`.
+- `text() -> str`: `str(self.itemcget(self._text, "text"))`.
+- `bar_width() -> int`: `winfo_width()` if it is > 1, else `winfo_reqwidth()` (a window that
+  is not shown yet, as in the tests, reports width 1).
+- `destroy()`: cancel `_after_id` if set, then `super().destroy()`.
+- `_animate()`: `_t += ANIMATION_MS / 1000`; `_draw()`; `_after_id = self.after(ANIMATION_MS, self._animate)`.
+- `_draw()`: `width = bar_width()`, `height = max(winfo_height(), BAR_HEIGHT)`;
+  x0, x1 = (0, int(width * fraction)) for "fill", `pulse_span(_t, width)` for "pulse",
+  (0, 0) for "empty"; `coords(_block, x0, 0, x1, height)`;
+  `itemconfigure(_block, fill=view.color or TRACK_COLOR)`;
+  `coords(_text, width // 2, height // 2)`; `itemconfigure(_text, text=view.text)`.
+
+### 13.2 ui/status_view.py (R20) — changes 11.3 / 12.3
+
+```python
+from recorder.core.worker import STATE_ARMED, STATE_RECORDING, STATE_SAVING, WorkerStatus
+from recorder.ui.progress_bar import OUTCOME_FAILED, OUTCOME_SAVED, ProgressBar, bar_view
+WARNING_COLOR: str = "#e65100"          # orange: ignored universes
+STOPPED_LINE: str = "server stopped"
+STATE_TEXT: dict[str, str] = {"listening": "server listening", "armed": "record armed"}
+RECORD_STATES: tuple[str, ...] = (STATE_ARMED, STATE_RECORDING, STATE_SAVING)
+```
+- `progress_percent` is DELETED (the bar is computed by `bar_view`).
+- `status_line(s)`: the first word is `STATE_TEXT.get(s.state, s.state)` and the ignored
+  part is NOT in the line any more:
+  `f"{state} | frames {frames_text} ({seconds:.1f} s) | missing {missing} | lost {lost} | packets {s.packets} | invalid {s.invalid}"`.
+- `ignored_text(ports)`: `""` for no ports, else
+  `f"Ignored universes (not in the layout): {labels}"` (labels and "(+N more)" unchanged).
+- NEW `saved_name(line: str) -> str`: the file name of a `"saved: <path>"` line:
+  `path = line.removeprefix("saved:").strip()`; `return path.replace("\\", "/").rsplit("/", 1)[-1]`.
+
+Widget, top to bottom: `self.progress = ProgressBar(self)` (`pack(fill="x", padx=4, pady=(4, 2))`),
+`line_label` (initial text `STOPPED_LINE`), then the hidden ignored line, then the paned window.
+```
+self.outcome: tuple[str, str] | None = None     # created before the widgets
+self._state: str = ""                            # last state given to show()
+self.ignored_font = tkfont.nametofont("TkDefaultFont").copy()   # keep referenced!
+self.ignored_font.configure(weight="bold")
+self.ignored_var = tk.StringVar(self, value="")
+self.ignored_label = ttk.Label(self, textvariable=self.ignored_var,
+                               foreground=WARNING_COLOR, font=self.ignored_font)
+# wraplength follows the width, same <Configure> binding as line_label
+self._anchor = ttk.Frame(self, height=1); self._anchor.pack(fill="x")
+# the ignored line is packed with before=self._anchor, so it always sits under line_label
+```
+- `_show_ignored(text)`: `ignored_var.set(text)`; if text and `ignored_label.winfo_manager()`
+  is `""`: `ignored_label.pack(fill="x", padx=6, before=self._anchor)`; if no text and it is
+  packed: `ignored_label.pack_forget()`.
+- `show(s)`: table as before; `line_var.set(status_line(s))`; `_show_ignored(ignored_text(s.ignored))`;
+  if `s.state == STATE_ARMED`: `outcome = None` (a new recording starts);
+  `_state = s.state`; `progress.set_view(bar_view(s, outcome))`.
+- NEW `clear()`: delete all table rows; `line_var.set(STOPPED_LINE)`; `_show_ignored("")`;
+  `outcome = None`; `_state = ""`; `progress.set_view(bar_view(None, None))`. The log stays.
+- `log(line)`, before the insert: if `log_kind(line) == "success"`:
+  `outcome = (OUTCOME_SAVED, saved_name(line))`; elif kind is "error" and
+  `_state in RECORD_STATES`: `outcome = (OUTCOME_FAILED, "see the log")`.
+
+### 13.3 ui/app.py and ui/form.py (R21)
+
+app.py:
+```python
+BUTTON_COLORS = {READY: ("#2e7d32", "#43a047"), STOP: ("#c62828", "#e53935"),
+                 LOCKED: ("#9e9e9e", "#9e9e9e")}   # (background, background under the mouse)
+POINTER: str = "hand2"
+```
+- `_poll_once`: log the worker messages FIRST, then `status_view.show(status)` (so a "saved:"
+  line sets the outcome before the bar is drawn), then `_update_buttons(status.state)`.
+- `stop_server`: after `form.set_locked(False)` call `status_view.clear()`. The `_poll` branch
+  for a worker that died also calls `status_view.clear()` after its log line.
+- `_make_button`: after creating the tk.Button: `button.kind = ""` (not painted yet),
+  `button.bind("<Enter>", lambda event: self._hover(button, True))`, same for `<Leave>` with
+  False; return the button. (On Windows a tk.Button shows `activebackground` only while it
+  is pressed, so the hover needs these bindings.)
+- NEW `_hover(button, inside: bool)`: `kind = button.kind`; only for READY or STOP:
+  `button.configure(background=BUTTON_COLORS[kind][1] if inside else BUTTON_COLORS[kind][0])`.
+- `_paint(button, text, kind)`: return at once if `button.kind == kind` and the button text is
+  already `text` (a repaint every 100 ms must not remove the hover color). Else
+  `button.kind = kind` and configure as before (`activebackground` = the hover color) plus
+  `cursor="" if kind == LOCKED else POINTER`.
+
+form.py: `POINTER: str = "hand2"`. The checkboxes made by `_check`, the FPS radiobuttons and
+the Browse button get `cursor=POINTER` when created (NOT the always-disabled Loop blend).
+`set_locked` sets `cursor="" if locked else POINTER` on the same widgets as `state`.

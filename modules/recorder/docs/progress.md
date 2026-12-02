@@ -20,6 +20,9 @@
 | R16  | form: tip column, output file name       | done   |
 | R17  | status view: U labels, P/Sec, log times  | done   |
 | R18  | app: colored buttons, state log, size    | done   |
+| R19  | progress_bar.py: canvas bar with text    | todo   |
+| R20  | status view: bar, ignored line, clear    | todo   |
+| R21  | app + form: hover, hand cursor, clear    | todo   |
 
 ## Notes
 
