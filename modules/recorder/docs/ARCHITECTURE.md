@@ -1393,3 +1393,166 @@ POINTER: str = "hand2"
 form.py: `POINTER: str = "hand2"`. The checkboxes made by `_check`, the FPS radiobuttons and
 the Browse button get `cursor=POINTER` when created (NOT the always-disabled Loop blend).
 `set_locked` sets `cursor="" if locked else POINTER` on the same widgets as `state`.
+
+## 14. Release 0.1.1: form regroup, buttons in the blocks, compression choice (R22 - R25)
+
+Approved by the user from an annotated screenshot (2026-12-07). Section 14 wins over sections
+6 - 13 where they differ. Goals:
+
+- the "Show" block becomes "Sequence (Show)"; Chips Tag and Chips Count move to Input Mapping;
+  some labels are renamed; Sequence Fps moves above Developer Notes;
+- the Start/Stop record button sits at the bottom of the Sequence (Show) block, the
+  Start/Stop server button at the bottom of the Network block, each as wide as its block
+  (height, colors, hover, cursor unchanged);
+- the "Output folder" block is renamed "Output";
+- NEW: the zip compression method is chosen in the form: deflate9 (default, as before),
+  bzip2 or LZMA. Goal: compare the methods on real animations, so after saving the log gets
+  one line with the method, sizes, ratio and time.
+
+`RECORDER_VERSION = "0.1.1"`. The JSON v1 format (meta.json, parts) does NOT change; the zip
+itself stores the method of every entry.
+
+### 14.1 core/writer.py (R22)
+
+```python
+ZIP_METHODS: dict[str, tuple[int, int | None]] = {   # name -> (zipfile method, compresslevel)
+    "deflate9": (zipfile.ZIP_DEFLATED, 9),
+    "bzip2": (zipfile.ZIP_BZIP2, 9),
+    "lzma": (zipfile.ZIP_LZMA, None),    # zipfile has no level for LZMA
+}
+COMPRESSION_METHODS: tuple[str, ...] = tuple(ZIP_METHODS)   # ("deflate9", "bzip2", "lzma")
+DEFAULT_COMPRESSION: str = "deflate9"
+COMPRESSION_LABELS: dict[str, str] = {"deflate9": "deflate9", "bzip2": "bzip2", "lzma": "LZMA"}
+MIB: int = 1024 * 1024
+```
+`ZIP_LEVEL` is DELETED (its value lives in `ZIP_METHODS["deflate9"]`).
+
+`PartWriter`:
+- new public attribute `raw_bytes: int = 0` (set in `__init__`).
+- `finish(..., recorder_version: str, compression: str = DEFAULT_COMPRESSION) -> Path`
+  (new LAST parameter with a default, so old calls keep working).
+  - First line of `finish`: `if compression not in ZIP_METHODS: raise ValueError(f"unknown compression '{compression}'")`
+    (before closing the part; the temp folder is kept).
+  - Step 5 opens the zip with `method, level = ZIP_METHODS[compression]`,
+    `zipfile.ZipFile(partial, "w", method, compresslevel=level)`.
+  - Right before step 5: `raw_bytes` = sum of `stat().st_size` of every part file and of
+    meta.json in temp_dir (the uncompressed size of the zip content).
+
+New pure function (module level):
+```python
+def compression_line(method: str, raw_bytes: int, zip_bytes: int, seconds: float) -> str:
+    ratio = raw_bytes / zip_bytes if zip_bytes > 0 else 0.0
+    return (f"compression: {COMPRESSION_LABELS.get(method, method)}, "
+            f"{raw_bytes / MIB:.2f} MB -> {zip_bytes / MIB:.2f} MB ({ratio:.1f}x), {seconds:.1f} s")
+```
+Examples: `compression_line("lzma", 16_520_012, 13_070, 1.284)` ->
+`"compression: LZMA, 15.75 MB -> 0.01 MB (1264.0x), 1.3 s"`;
+`compression_line("deflate9", 2 * MIB, MIB, 0.04)` -> `"compression: deflate9, 2.00 MB -> 1.00 MB (2.0x), 0.0 s"`;
+`compression_line("bzip2", 10, 0, 0.0)` -> `"compression: bzip2, 0.00 MB -> 0.00 MB (0.0x), 0.0 s"`.
+
+### 14.2 core/fields.py, settings.py, tips.py, worker.py (R23)
+
+fields.py:
+```python
+from recorder.core.writer import COMPRESSION_METHODS, DEFAULT_COMPRESSION
+```
+- `DEFAULTS` gets a new LAST key `"compression": DEFAULT_COMPRESSION` (after "output_dir").
+- `validate_form`: after the output_dir check:
+  `if values.get("compression", "") not in COMPRESSION_METHODS: errors["compression"] = "unknown compression method"`.
+- `RecordConfig` gets a new LAST field `compression: str = DEFAULT_COMPRESSION`;
+  `parse_form` passes `compression=values["compression"]`.
+
+settings.py — `load_settings`: after the loop, if `values["compression"] not in
+COMPRESSION_METHODS`, set it back to `DEFAULTS["compression"]` (an old or hand-edited
+settings.json must never block the server button with an error that has no tip label).
+Import `COMPRESSION_METHODS` from `recorder.core.writer`.
+
+tips.py — `FIELD_TIPS["duration_s"] = "Seconds of the entire animation, 0 = manual stop"`.
+All other tips unchanged.
+
+worker.py:
+- `RECORDER_VERSION: str = "0.1.1"`.
+- import `compression_line` from `recorder.core.writer`.
+- `_save`: `started = time.perf_counter()` right before `writer.finish(...)`; the call gets
+  `compression=self.config.compression` as its last argument; after it:
+  `seconds = time.perf_counter() - started`, then
+  `self._say(f"saved: {path}")` (unchanged, the UI parses this line), then
+  `self._say(compression_line(self.config.compression, writer.raw_bytes, path.stat().st_size, seconds))`.
+  `path.stat()` is inside the existing `try`, so an OSError is reported like before.
+  (`perf_counter`, not `self._clock`: the injected clock is for frame timing and is faked in tests.)
+
+`log_kind("compression: ...")` is "normal" (no change in status_view.py).
+
+### 14.3 ui/form.py (R24)
+
+```python
+TIP_WIDTH: int = 50           # was 44: the new Sequence Duration tip is 48 characters
+COMPRESSION_TITLE: str = "Compression Method"
+SEQUENCE_TITLE: str = "Sequence (Show)"
+NETWORK_TITLE: str = "Network"
+SECTIONS = (
+    (
+        SEQUENCE_TITLE,
+        (
+            ("installation_name", "Installation Name", NAME),
+            ("sequence_name", "Sequence Name", NAME),
+            ("sequence_version", "Sequence Version", DIGITS),
+            ("duration_s", "Sequence Duration", DIGITS),
+            ("part_seconds", "Sequence Slice Length", DIGITS),
+        ),
+    ),
+    (
+        "Input Mapping",
+        (
+            ("chips_tag", "Chips Tag", TEXT),
+            ("chips", "Chips Count", DIGITS),
+            ("start_universe", "Start Universe", DIGITS),
+            ("start_channel", "Start Channel", DIGITS),
+            ("chips_per_universe", "Chips Per Universe", DIGITS),
+        ),
+    ),
+    (NETWORK_TITLE, (("ip", "Listen IP", IP), ("port", "UDP Port", DIGITS))),
+)
+```
+`developer_notes` is NOT in SECTIONS any more: it is built after the FPS row.
+
+Rows of the Sequence (Show) block, top to bottom: the 5 SECTIONS fields (rows 0-4), the FPS
+row with the label "Sequence Fps" (row 5), Developer Notes (`_field_row(block, 6,
+"developer_notes", "Developer Notes", TEXT)`), then the record button slot (row 7).
+Rows of the Network block: Listen IP, UDP Port, the "Wait for complete source frames"
+checkbox (row 2), then the server button slot (row 3).
+
+Button slots — empty frames; the app puts its buttons in them (the form knows nothing about
+buttons):
+```python
+self.record_slot: ttk.Frame     # bottom of the Sequence (Show) block
+self.server_slot: ttk.Frame     # bottom of the Network block
+# both: slot = ttk.Frame(block)
+#       slot.grid(row=<last row>, column=0, columnspan=3, sticky="we", pady=(6, 2))
+```
+`_build`: `if title == SEQUENCE_TITLE:` FPS row, Developer Notes row, record slot;
+`elif title == NETWORK_TITLE:` checkbox, server slot.
+
+Output block (`_build_output_folder`): the block title is "Output" (was "Output folder").
+Rows: 0 Folder + Browse, 1 Output file name, 2 the hidden folder error (unchanged), and NEW
+row 3: label `COMPRESSION_TITLE` (`_label`) and in column 1 (columnspan 2, sticky "w") a
+`ttk.Frame` with three `ttk.Radiobutton`s packed `side="left", padx=(0, 12)`:
+`text=COMPRESSION_LABELS[name]`, `value=name`, `variable=self.vars["compression"]`,
+`cursor=POINTER`, for `name in COMPRESSION_METHODS` (texts "deflate9", "bzip2", "LZMA").
+They are kept in a NEW list `self._compression_radios` (NOT in `_radios`, which stays the
+FPS radios only). `self.vars["compression"]` already exists: `__init__` makes a StringVar
+for every DEFAULTS key except "fps", and `get_values`/`set_values` need no change.
+`set_locked` gives `_compression_radios` the same `state` and `cursor` as the FPS radios.
+Import `COMPRESSION_LABELS, COMPRESSION_METHODS` from `recorder.core.writer`.
+
+### 14.4 ui/app.py (R25)
+
+- The `buttons` frame in the right column is DELETED. The right column holds only the
+  StatusView: `self.status_view.pack(fill="both", expand=True)` (no top padding).
+- `self.record_button = self._make_button(self.form.record_slot, RECORD_START_TEXT, self.toggle_record)`
+  and `self.server_button = self._make_button(self.form.server_slot, SERVER_START_TEXT, self.toggle_server)`,
+  each `.pack(fill="x")` — as wide as the block. `_make_button` is unchanged (same font,
+  `pady=6`, so the height stays the same; `width=BUTTON_WIDTH` is only the minimum now).
+- Create the button font BEFORE the buttons (it already is) and the form BEFORE the buttons.
+- Nothing else changes: `_paint`, `_hover`, `_update_buttons`, `set_locked` (the form lock
+  does not touch tk.Buttons in the slots).

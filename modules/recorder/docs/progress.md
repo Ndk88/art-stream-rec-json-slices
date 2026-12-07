@@ -23,6 +23,10 @@
 | R19  | progress_bar.py: canvas bar with text    | done   |
 | R20  | status view: bar, ignored line, clear    | done   |
 | R21  | app + form: hover, hand cursor, clear    | done   |
+| R22  | writer: compression methods + log line  | todo   |
+| R23  | core: compression field, version 0.1.1   | todo   |
+| R24  | form: Sequence (Show), slots, Output     | todo   |
+| R25  | app: buttons inside the form blocks      | todo   |
 
 ## Notes
 

@@ -6,6 +6,7 @@
 | U02  | unpacker/publish.py + tests                | done   |
 | U03  | unpacker/runner.py + tests                 | done   |
 | U04  | run_unpacker.py (CLI) + tests              | done   |
+| U05  | pipeline: accept bzip2 and LZMA zips       | todo   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
