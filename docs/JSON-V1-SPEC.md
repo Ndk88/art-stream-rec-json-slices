@@ -30,7 +30,7 @@ Key decisions:
 
 | Rule | Value |
 |---|---|
-| Compression | `ZIP_DEFLATED`, level 9 |
+| Compression | chosen in the recorder: `ZIP_DEFLATED` level 9 (default), `ZIP_BZIP2` level 9 or `ZIP_LZMA`; the unpacker also accepts `ZIP_STORED` |
 | Entries | exactly one `meta.json` + one or more `seq_slice_NNNN.json`, no folders |
 | Part names | `seq_slice_0000.json`, `seq_slice_0001.json`, ... (4 digits, **0-based**, no gaps) |
 | Base name | `<sanitized inst_n>_<sanitized seq_n>_v<seq_v>` (each part cut to 40, whole name at most 87) |

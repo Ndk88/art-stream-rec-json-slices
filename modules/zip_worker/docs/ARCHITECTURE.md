@@ -33,7 +33,7 @@ NEW -> STABLE -> CHECKED -> EXTRACTED -> VALIDATED -> PUBLISHED
 ```
 1. STABLE: the file's size and mtime did not change between two polls.
 2. CHECKED: zip size, entry listing (`validate_zip_listing`), no encryption, only
-   stored/deflate compression, every entry readable with a correct CRC.
+   stored/deflate/bzip2/LZMA compression, every entry readable with a correct CRC.
 3. EXTRACTED: into `work/<name>/`, part files first, `meta.json` last.
 4. VALIDATED: `validate_meta`, part files match `meta.parts`, every part `validate_part`. (U02)
 5. PUBLISHED: replace `shows/<name>/` completely, move zip to processed/. (U02)
@@ -68,10 +68,13 @@ Entry point is `run_unpacker.py`, NOT `unpacker.py`: that name would clash with 
 
 ```python
 READ_CHUNK: int = 1024 * 1024
-ALLOWED_METHODS: tuple[int, ...] = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+ALLOWED_METHODS: tuple[int, ...] = (
+    zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA,
+)   # bzip2 and LZMA since recorder 0.1.1 (U05)
 ZIP_ERRORS: tuple[type[Exception], ...] = (
-    zipfile.BadZipFile, zlib.error, EOFError, OSError, ValueError, NotImplementedError,
-)
+    zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, OSError, ValueError,
+    NotImplementedError,
+)   # damaged bzip2 data raises OSError; damaged LZMA data raises lzma.LZMAError (U05)
 FOLDER_NAMES: tuple[str, ...] = ("incoming", "work", "shows", "processed", "rejected", "status")
 ```
 `ZIP_ERRORS` is the full list of exceptions that a damaged zip can raise in `zipfile`.
