@@ -50,11 +50,6 @@ TouchDesigner / Madrix ──Art-Net (UDP 6454)──► Recorder ──► Show
 
 All commands run from the repository root.
 
-The repository root also has `.bat` launchers that can be started by double click:
-`run_recorder.bat`, `run_unpacker.bat` and `run_send_test.bat`. Every parameter of the script
-is listed in the comments at the top of its `.bat` and set there as a variable
-(an empty value means the script's default).
-
 ```
 python modules\recorder\run_recorder.py
 ```
