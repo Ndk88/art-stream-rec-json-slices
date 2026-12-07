@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 modules/recorder/settings.json
 modules/recorder/settings.json.tmp
+modules/zip_worker/working_zips_area
+*.bat
