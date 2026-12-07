@@ -15,7 +15,14 @@ from common.format import (
     make_layout,
 )
 from common.validate import validate_meta
-from recorder.core.writer import PartWriter
+from recorder.core.writer import (
+    COMPRESSION_METHODS,
+    DEFAULT_COMPRESSION,
+    MIB,
+    ZIP_METHODS,
+    PartWriter,
+    compression_line,
+)
 
 INFO = ShowInfo("Inst", "tag", "Random Loop", 3)
 SEQ_ID = "3f2a1b4c-9d0e-4f61-8a2b-0c1d2e3f4a5b"
@@ -137,6 +144,74 @@ class TestPartWriter(unittest.TestCase):
         w.add_frame(frames_abc()[0])
         w.abort()
         self.assertFalse(self.temp.exists())
+
+    def test_constants(self):
+        """The compression constants match ARCHITECTURE 14.1."""
+        self.assertEqual(COMPRESSION_METHODS, ("deflate9", "bzip2", "lzma"))
+        self.assertEqual(DEFAULT_COMPRESSION, "deflate9")
+        self.assertEqual(ZIP_METHODS["deflate9"], (zipfile.ZIP_DEFLATED, 9))
+        self.assertEqual(ZIP_METHODS["bzip2"], (zipfile.ZIP_BZIP2, 9))
+        self.assertEqual(ZIP_METHODS["lzma"], (zipfile.ZIP_LZMA, None))
+
+    def test_finish_methods(self):
+        """finish packs every entry with the chosen compression method."""
+        for name, method in (
+            ("deflate9", zipfile.ZIP_DEFLATED),
+            ("bzip2", zipfile.ZIP_BZIP2),
+            ("lzma", zipfile.ZIP_LZMA),
+        ):
+            with self.subTest(compression=name):
+                temp = self.root / name / "tmp"
+                out = self.root / name / "out"
+                w = PartWriter(temp, 8, 3)
+                for frame in frames_abc():
+                    w.add_frame(frame)
+                z = w.finish(out, INFO, make_layout(2, 0, 1, 0), 10, {"missing_frames": 2},
+                             "notes", SEQ_ID, "2026-11-30T14:32:10+03:00", "0.1.0",
+                             compression=name)
+                with zipfile.ZipFile(z) as zf:
+                    entries = zf.infolist()
+                    self.assertTrue(entries)
+                    for entry in entries:
+                        self.assertEqual(entry.compress_type, method)
+                    decoded: list[bytes] = []
+                    for entry_name in zf.namelist():
+                        if entry_name != "meta.json":
+                            decoded += decode_part(json.loads(zf.read(entry_name)))
+                    total = sum(entry.file_size for entry in entries)
+                self.assertEqual(decoded, frames_abc())
+                self.assertEqual(w.raw_bytes, total)
+                self.assertGreater(w.raw_bytes, 0)
+
+    def test_unknown_compression(self):
+        """An unknown method raises; the temp folder is kept, no zip is written."""
+        w = PartWriter(self.temp, 8, 3)
+        for frame in frames_abc():
+            w.add_frame(frame)
+        with self.assertRaises(ValueError) as ctx:
+            w.finish(self.out, INFO, make_layout(2, 0, 1, 0), 10, {"missing_frames": 2},
+                     "notes", SEQ_ID, "2026-11-30T14:32:10+03:00", "0.1.0",
+                     compression="zstd")
+        self.assertIn("unknown compression 'zstd'", str(ctx.exception))
+        self.assertTrue(self.temp.exists())
+        zips = list(self.out.glob("*.zip")) if self.out.exists() else []
+        self.assertEqual(zips, [])
+        w.abort()
+
+    def test_compression_line(self):
+        """The log line format of ARCHITECTURE 14.1, exact strings."""
+        self.assertEqual(
+            compression_line("lzma", 16_520_012, 13_070, 1.284),
+            "compression: LZMA, 15.75 MB -> 0.01 MB (1264.0x), 1.3 s",
+        )
+        self.assertEqual(
+            compression_line("deflate9", 2 * MIB, MIB, 0.04),
+            "compression: deflate9, 2.00 MB -> 1.00 MB (2.0x), 0.0 s",
+        )
+        self.assertEqual(
+            compression_line("bzip2", 10, 0, 0.0),
+            "compression: bzip2, 0.00 MB -> 0.00 MB (0.0x), 0.0 s",
+        )
 
 
 if __name__ == "__main__":

@@ -29,7 +29,22 @@ from common.format import (
 )
 from common.validate import validate_meta, validate_part
 
-ZIP_LEVEL: int = 9
+ZIP_METHODS: dict[str, tuple[int, int | None]] = {   # name -> (zipfile method, compresslevel)
+    "deflate9": (zipfile.ZIP_DEFLATED, 9),
+    "bzip2": (zipfile.ZIP_BZIP2, 9),
+    "lzma": (zipfile.ZIP_LZMA, None),    # zipfile has no level for LZMA
+}
+COMPRESSION_METHODS: tuple[str, ...] = tuple(ZIP_METHODS)   # ("deflate9", "bzip2", "lzma")
+DEFAULT_COMPRESSION: str = "deflate9"
+COMPRESSION_LABELS: dict[str, str] = {"deflate9": "deflate9", "bzip2": "bzip2", "lzma": "LZMA"}
+MIB: int = 1024 * 1024
+
+
+def compression_line(method: str, raw_bytes: int, zip_bytes: int, seconds: float) -> str:
+    """One log line with the method, sizes, ratio and time of the zip writing."""
+    ratio = raw_bytes / zip_bytes if zip_bytes > 0 else 0.0
+    return (f"compression: {COMPRESSION_LABELS.get(method, method)}, "
+            f"{raw_bytes / MIB:.2f} MB -> {zip_bytes / MIB:.2f} MB ({ratio:.1f}x), {seconds:.1f} s")
 
 
 class PartWriter:
@@ -55,6 +70,7 @@ class PartWriter:
         self.frames_per_part: int = frames_per_part
         self.parts: list[PartInfo] = []
         self.frames_total: int = 0
+        self.raw_bytes: int = 0
         self._file: BinaryIO | None = None
         self._part_frames: int = 0
         self._prev: bytes | None = None
@@ -97,14 +113,18 @@ class PartWriter:
         seq_id: str,
         recorded_at: str,
         recorder_version: str,
+        compression: str = DEFAULT_COMPRESSION,
     ) -> Path:
         """Validate everything, build meta.json and pack the show zip.
 
         On any error before the final rename the temp folder is kept (useful
-        for debugging). Raises ValueError when there are no frames, the
-        layout stride does not match, or a self-check/validate_meta fails.
-        Returns the path of the written .zip file.
+        for debugging). Raises ValueError when the compression method is
+        unknown, there are no frames, the layout stride does not match, or a
+        self-check/validate_meta fails. Returns the path of the written .zip
+        file.
         """
+        if compression not in ZIP_METHODS:
+            raise ValueError(f"unknown compression '{compression}'")
         self._close_part()
         if not self.parts:
             raise ValueError("no frames recorded")
@@ -126,12 +146,15 @@ class PartWriter:
         if errors:
             raise ValueError(errors[0])
         (self.temp_dir / META_FILE).write_bytes(dumps_compact(doc))
+        raw = (self.temp_dir / META_FILE).stat().st_size
+        for part in self.parts:
+            raw += (self.temp_dir / part.file).stat().st_size
+        self.raw_bytes = raw
         out_dir.mkdir(parents=True, exist_ok=True)
         base = zip_base_name(info.installation_name, info.sequence_name, info.sequence_version)
+        method, level = ZIP_METHODS[compression]
         partial = out_dir / (base + ZIP_SUFFIX + PARTIAL_SUFFIX)
-        with zipfile.ZipFile(
-            partial, "w", zipfile.ZIP_DEFLATED, compresslevel=ZIP_LEVEL
-        ) as zf:
+        with zipfile.ZipFile(partial, "w", method, compresslevel=level) as zf:
             for part in self.parts:
                 zf.write(self.temp_dir / part.file, arcname=part.file)
             zf.write(self.temp_dir / META_FILE, arcname=META_FILE)
