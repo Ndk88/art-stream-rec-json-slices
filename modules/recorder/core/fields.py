@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from common.format import MAX_NAME_LENGTH, Layout, ShowInfo, make_layout
+from recorder.core.writer import COMPRESSION_METHODS, DEFAULT_COMPRESSION
 
 # --- constants -------------------------------------------------------------
 
@@ -34,6 +35,7 @@ DEFAULTS: dict[str, str] = {
     "ip": "0.0.0.0",
     "port": "6454",
     "output_dir": "",
+    "compression": DEFAULT_COMPRESSION,
 }
 REQUIRED_TEXT_KEYS: tuple[str, ...] = ("installation_name", "chips_tag", "sequence_name")
 TEXT_KEYS: tuple[str, ...] = REQUIRED_TEXT_KEYS + ("developer_notes",)
@@ -72,6 +74,7 @@ class RecordConfig:
     ip: str
     port: int
     output_dir: Path
+    compression: str = DEFAULT_COMPRESSION
 
 
 # --- input filters -----------------------------------------------------------
@@ -164,6 +167,9 @@ def validate_form(values: Mapping[str, str]) -> dict[str, str]:
     if not values.get("output_dir", "").strip():
         errors["output_dir"] = "choose an output folder"
 
+    if values.get("compression", "") not in COMPRESSION_METHODS:
+        errors["compression"] = "unknown compression method"
+
     if all(key not in errors for key in LAYOUT_KEYS):
         try:
             make_layout(
@@ -217,6 +223,7 @@ def parse_form(values: Mapping[str, str]) -> RecordConfig:
         ip=values["ip"],
         port=int(values["port"]),
         output_dir=Path(values["output_dir"]),
+        compression=values["compression"],
     )
 
 

@@ -143,6 +143,28 @@ class TestValidateForm(unittest.TestCase):
         del values["fps"]
         self.assertEqual(validate_form(values), {"fps": "numbers only"})
 
+    def test_compression(self):
+        self.assertEqual(list(DEFAULTS)[-1], "compression")
+        self.assertEqual(DEFAULTS["compression"], "deflate9")
+        for value in ("deflate9", "bzip2", "lzma"):
+            with self.subTest(value=value):
+                values = good()
+                values["compression"] = value
+                self.assertNotIn("compression", validate_form(values))
+                self.assertEqual(parse_form(values).compression, value)
+        for value in ("", "LZMA", "zip"):
+            with self.subTest(value=value):
+                values = good()
+                values["compression"] = value
+                self.assertEqual(
+                    validate_form(values)["compression"], "unknown compression method"
+                )
+        values = good()
+        del values["compression"]
+        self.assertEqual(
+            validate_form(values)["compression"], "unknown compression method"
+        )
+
 
 class TestParseForm(unittest.TestCase):
     def test_parse(self):

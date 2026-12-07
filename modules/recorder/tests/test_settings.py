@@ -39,6 +39,20 @@ class TestSettings(unittest.TestCase):
         self.assertNotIn("unknown", values)
         self.assertEqual(set(values), set(DEFAULTS))
 
+    def test_compression_fallback(self):
+        doc = dict(DEFAULTS)
+        doc["chips"] = "300"
+        doc["compression"] = "lzma"
+        self.path.write_text(json.dumps(doc), encoding="utf-8")
+        values = load_settings(self.path)
+        self.assertEqual(values["compression"], "lzma")
+        self.assertEqual(values["chips"], "300")
+        doc["compression"] = "zstd"
+        self.path.write_text(json.dumps(doc), encoding="utf-8")
+        values = load_settings(self.path)
+        self.assertEqual(values["compression"], DEFAULTS["compression"])
+        self.assertEqual(values["chips"], "300")
+
     def test_round_trip(self):
         values = dict(DEFAULTS)
         values["chips"] = "1536"

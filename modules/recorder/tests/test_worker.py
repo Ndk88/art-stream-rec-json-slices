@@ -16,6 +16,7 @@ from common.format import ShowInfo, decode_part, make_layout
 from common.protocol import build_artdmx
 from recorder.core.fields import RecordConfig
 from recorder.core.worker import (
+    RECORDER_VERSION,
     STATE_LISTENING,
     STATE_STOPPED,
     TEMP_PREFIX,
@@ -177,9 +178,14 @@ class WorkerTests(unittest.TestCase):
             self.assertTrue(wait_for(lambda: self.has("record armed: waiting for Art-Net")))
             self.assertTrue(wait_for(lambda: self.has("saving")))
             self.assertTrue(wait_for(lambda: self.has("saved: ")))
+            self.assertTrue(wait_for(lambda: self.has("compression: deflate9, ")))
             sender.stop()
-        saved = next(m for m in self.collect() if m.startswith("saved: "))
+        saved = next(m for m in self.messages if m.startswith("saved: "))
         self.assertEqual(saved[len("saved: "):], str(self.out / ZIP_NAME))
+        index = self.messages.index(saved)
+        compression_msg = self.messages[index + 1]
+        self.assertTrue(compression_msg.startswith("compression: deflate9, "))
+        self.assertTrue(compression_msg.endswith(" s"))
         meta = self.read_meta()["meta"]
         self.assertEqual(meta["seq_f"], "30")
         self.assertEqual(len(meta["parts"]), 2)
@@ -196,6 +202,26 @@ class WorkerTests(unittest.TestCase):
             )
         )
         self.worker = None
+
+    def test_compression_recording(self) -> None:
+        config = dataclasses.replace(make_config(self.out), compression="lzma")
+        w = Worker(config)
+        self.worker = w
+        w.start()
+        w.start_record()
+        sender = Sender(w.address, 4.0)
+        with sender:
+            self.assertTrue(wait_for(lambda: self.has("record armed: waiting for Art-Net")))
+            self.assertTrue(wait_for(lambda: self.has("saved: ")))
+            sender.stop()
+        with zipfile.ZipFile(self.out / ZIP_NAME) as zf:
+            for name in zf.namelist():
+                self.assertEqual(zf.getinfo(name).compress_type, zipfile.ZIP_LZMA)
+        self.assertTrue(self.has("compression: LZMA, "))
+        self.worker = None
+
+    def test_version(self) -> None:
+        self.assertEqual(RECORDER_VERSION, "0.1.1")
 
     def test_manual_stop(self) -> None:
         w = self.start(duration_frames=0)

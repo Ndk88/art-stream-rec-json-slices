@@ -24,7 +24,7 @@
 | R20  | status view: bar, ignored line, clear    | done   |
 | R21  | app + form: hover, hand cursor, clear    | done   |
 | R22  | writer: compression methods + log line  | done   |
-| R23  | core: compression field, version 0.1.1   | todo   |
+| R23  | core: compression field, version 0.1.1   | done   |
 | R24  | form: Sequence (Show), slots, Output     | todo   |
 | R25  | app: buttons inside the form blocks      | todo   |
 
@@ -60,3 +60,4 @@
 2026-12-02: R21 done — app.py per ARCHITECTURE 13.3 (hover colors via <Enter>/<Leave> + _hover, _paint early-return keeps the hover color, POINTER cursor, status_view.clear() on stop_server and dead worker, _poll_once logs before show) and form.py (POINTER cursor on checkboxes, FPS radios and Browse, cleared while locked), 3 new/updated unittest tests, full recorder suite of 138 tests all pass in ~6.9 s, 3 runs in a row.
 2026-12-02 Review fix (reviewer): test_form.test_labels expects the Title Case labels from the user's manual rename (commit "Handle Renaming Fileds Titles").
 2026-12-07: R22 done — writer.py per ARCHITECTURE 14.1 (ZIP_METHODS/COMPRESSION_METHODS/DEFAULT_COMPRESSION/COMPRESSION_LABELS/MIB, ZIP_LEVEL deleted, finish(compression=...) with raw_bytes, compression_line), 4 new unittest tests, full recorder suite of 142 tests all pass in ~7.6 s.
+2026-12-07: R23 done — fields.py (compression DEFAULTS key, validate_form check, RecordConfig.compression), settings.py (compression fallback to default), tips.py (duration_s tip), worker.py (RECORDER_VERSION 0.1.1, compression line after "saved:"), 4 new/updated unittest tests, full recorder suite of 146 tests all pass, 3 runs in a row.

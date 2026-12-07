@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from recorder.core.fields import DEFAULTS
+from recorder.core.writer import COMPRESSION_METHODS
 
 SETTINGS_FILE: str = "settings.json"
 
@@ -33,6 +34,8 @@ def load_settings(path: Path) -> dict[str, str]:
         file_value = doc.get(key)
         if isinstance(file_value, str):
             values[key] = file_value
+    if values["compression"] not in COMPRESSION_METHODS:
+        values["compression"] = DEFAULTS["compression"]
     return values
 
 

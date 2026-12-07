@@ -16,7 +16,7 @@ FIELD_TIPS: dict[str, str] = {
     "chips": "Total chips of the installation",
     "sequence_name": "Latin letters, up to 40; part of the file name",
     "sequence_version": "1..9999; part of the file name",
-    "duration_s": "0 = manual stop",
+    "duration_s": "Seconds of the entire animation, 0 = manual stop",
     "part_seconds": "Seconds of animation per slice file",
     "developer_notes": "Optional, Latin letters",
     "fps": "Frames per second, 1..60",

@@ -48,7 +48,10 @@ class TestFieldTips(unittest.TestCase):
         self.assertEqual(field_tip("output_dir", good()), "")
 
     def test_static_tips(self):
-        self.assertEqual(field_tip("duration_s", good()), "0 = manual stop")
+        self.assertEqual(
+            field_tip("duration_s", good()),
+            "Seconds of the entire animation, 0 = manual stop",
+        )
         self.assertEqual(field_tip("port", good()), "Art-Net uses 6454")
 
     def test_start_universe_tip(self):

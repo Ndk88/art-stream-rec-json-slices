@@ -19,11 +19,11 @@ from common.protocol import ArtDmxPacket, ArtNetParseError, parse_packet
 from recorder.core.assembler import FrameAssembler, UniverseStatus
 from recorder.core.fields import RecordConfig
 from recorder.core.session import ARMED, RECORDING, RecordingSession
-from recorder.core.writer import PartWriter
+from recorder.core.writer import PartWriter, compression_line
 
 # --- constants -------------------------------------------------------------
 
-RECORDER_VERSION: str = "0.1.0"
+RECORDER_VERSION: str = "0.1.1"
 RECV_BUFSIZE: int = 2048
 SOCKET_TIMEOUT: float = 0.005
 RCVBUF_BYTES: int = 8 * 1024 * 1024
@@ -293,6 +293,7 @@ class Worker:
         self._publish_status(STATE_SAVING)
         self._say("saving")
         try:
+            started = time.perf_counter()
             path = writer.finish(
                 self.config.output_dir,
                 self.config.info,
@@ -303,8 +304,18 @@ class Worker:
                 self._seq_id,
                 self._recorded_at,
                 RECORDER_VERSION,
+                compression=self.config.compression,
             )
+            seconds = time.perf_counter() - started
             self._say(f"saved: {path}")
+            self._say(
+                compression_line(
+                    self.config.compression,
+                    writer.raw_bytes,
+                    path.stat().st_size,
+                    seconds,
+                )
+            )
         except (ValueError, OSError) as exc:
             if writer.frames_total == 0:
                 writer.abort()  # nothing recorded: drop the temp folder
