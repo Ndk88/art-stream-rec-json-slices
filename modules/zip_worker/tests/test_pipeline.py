@@ -1,6 +1,7 @@
 """Tests for zip_worker.unpacker.pipeline (task U01)."""
 
 import os
+import random
 import tempfile
 import unittest
 import zipfile
@@ -90,6 +91,14 @@ class PipelineTestCase(unittest.TestCase):
         self.assertEqual(check_archive(deflate, Limits()), [])
         stored = make_zip(self.tmp / "good_stored.zip", GOOD, zipfile.ZIP_STORED)
         self.assertEqual(check_archive(stored, Limits()), [])
+        bzip2 = make_zip(self.tmp / "good_bzip2.zip", GOOD, zipfile.ZIP_BZIP2)
+        self.assertEqual(check_archive(bzip2, Limits()), [])
+        lzma = make_zip(self.tmp / "good_lzma.zip", GOOD, zipfile.ZIP_LZMA)
+        self.assertEqual(check_archive(lzma, Limits()), [])
+        dest = self.tmp / "work" / "lzma"
+        extract_archive(lzma, dest)
+        for name, data in GOOD.items():
+            self.assertEqual((dest / name).read_bytes(), data)
 
     def test_check_archive_listing_errors(self) -> None:
         evil = make_zip(
@@ -150,6 +159,40 @@ class PipelineTestCase(unittest.TestCase):
         self.assertGreaterEqual(start, len("seq_slice_0000.json"))
         for i in range(start + 10, start + 400):
             raw[i] ^= 0xFF
+        path.write_bytes(bytes(raw))
+        self.assertEqual(
+            check_archive(path, Limits()), ["zip: corrupt entry 'seq_slice_0000.json'"]
+        )
+
+    def test_check_archive_corrupt_lzma(self) -> None:
+        path = make_zip(
+            self.tmp / "corrupt_lzma.zip",
+            {
+                "meta.json": b"{}",
+                "seq_slice_0000.json": random.Random(1).randbytes(50_000),
+            },
+            zipfile.ZIP_LZMA,
+        )
+        raw = bytearray(path.read_bytes())
+        mid = len(raw) // 2
+        raw[mid : mid + 64] = b"\xff" * 64
+        path.write_bytes(bytes(raw))
+        self.assertEqual(
+            check_archive(path, Limits()), ["zip: corrupt entry 'seq_slice_0000.json'"]
+        )
+
+    def test_check_archive_corrupt_bzip2(self) -> None:
+        path = make_zip(
+            self.tmp / "corrupt_bzip2.zip",
+            {
+                "meta.json": b"{}",
+                "seq_slice_0000.json": random.Random(1).randbytes(50_000),
+            },
+            zipfile.ZIP_BZIP2,
+        )
+        raw = bytearray(path.read_bytes())
+        mid = len(raw) // 2
+        raw[mid : mid + 64] = b"\xff" * 64
         path.write_bytes(bytes(raw))
         self.assertEqual(
             check_archive(path, Limits()), ["zip: corrupt entry 'seq_slice_0000.json'"]

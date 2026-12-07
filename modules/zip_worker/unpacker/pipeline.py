@@ -4,6 +4,7 @@ File operations only: no printing, no sleeping, no GUI. A damaged zip must
 give an error message, never crash the unpacker.
 """
 
+import lzma
 import zlib
 import zipfile
 from dataclasses import dataclass
@@ -15,9 +16,12 @@ from common.validate import validate_zip_listing
 # --- constants -------------------------------------------------------------
 
 READ_CHUNK: int = 1024 * 1024
-ALLOWED_METHODS: tuple[int, ...] = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+ALLOWED_METHODS: tuple[int, ...] = (
+    zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA,
+)
 ZIP_ERRORS: tuple[type[Exception], ...] = (
-    zipfile.BadZipFile, zlib.error, EOFError, OSError, ValueError, NotImplementedError,
+    zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, OSError, ValueError,
+    NotImplementedError,
 )
 FOLDER_NAMES: tuple[str, ...] = (
     "incoming", "work", "shows", "processed", "rejected", "status",

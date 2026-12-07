@@ -6,7 +6,7 @@
 | U02  | unpacker/publish.py + tests                | done   |
 | U03  | unpacker/runner.py + tests                 | done   |
 | U04  | run_unpacker.py (CLI) + tests              | done   |
-| U05  | pipeline: accept bzip2 and LZMA zips       | todo   |
+| U05  | pipeline: accept bzip2 and LZMA zips       | done   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->
@@ -16,3 +16,4 @@
 2026-11-30, U04, run_unpacker.py implemented per ARCHITECTURE 8; 37 tests pass in 0.35 s.
 2026-12-01 Review fix (reviewer): show_name uses a 100-char limit (long recorder names were cut to 40); test extended.
 2026-12-01 Review change (user request): tests use seq_slice_NNNN.json names.
+2026-12-07, U05, ALLOWED_METHODS and ZIP_ERRORS extended for bzip2/LZMA; 39 tests pass in 0.56 s.
