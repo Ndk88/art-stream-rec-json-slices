@@ -1,4 +1,4 @@
-# Art-Stream Recorder 0.1.0
+# Art-Stream Recorder 0.1.1
 
 Records light shows sent over **Art-Net** (TouchDesigner, Madrix and other DMX software)
 into a compact **JSON** format for playback in **Unreal Engine** light installations.
@@ -57,9 +57,9 @@ python modules\recorder\run_recorder.py
 1. Fill in the show name, the chips count and the output folder.
 2. Press **Start server**: the table shows every universe that arrives.
 3. Start the animation in TouchDesigner (60 fps, Art-Net, Rate 60 in DMX Out).
-4. Press **Start record**. The recording stops by itself after *Duration*, or press
-   **Stop record** when *Duration* is 0.
-5. The log shows `saved: ...\<Show_Name>_v1.zip`.
+4. Press **Start record**. The recording stops by itself after *Sequence Duration*, or press
+   **Stop record** when *Sequence Duration* is 0.
+5. The log shows `saved: ...\<Show_Name>_v1.zip` and a `compression: ...` line.
 
 Unpack on the UE server:
 
@@ -78,29 +78,30 @@ and copy the zip into `D:\ArtStream\server\incoming\`. The show appears in
 
 The window has the form on the left and the live status on the right. Every input has a
 grey tip on its right; a wrong value turns the tip red and locks **Start server** until it
-is fixed. Text fields accept Latin letters only, number fields accept digits only.
+is fixed. **Start record** sits at the bottom of the *Sequence (Show)* block, **Start server**
+at the bottom of the *Network* block. Text fields accept Latin letters only, number fields accept digits only.
 The last values are kept in `modules/recorder/settings.json`.
 
 ### Form
 
-**Show**
+**Sequence (Show)**
 
 | Field | Meaning |
 |---|---|
 | Installation Name | name of the installation; part of the file name (up to 40 characters) |
-| Chips Tag | tag of the chip actors in UE |
-| Chips Count | total chips of the installation |
 | Sequence Name | name of the animation; part of the file name (up to 40 characters) |
 | Sequence Version | 1..9999; part of the file name |
-| Duration (sec.) | recording length; **0 = manual stop** |
-| Slice Size (sec.) | seconds of animation per slice file |
+| Sequence Duration | seconds of the entire animation; **0 = manual stop** |
+| Sequence Slice Length | seconds of animation per slice file |
+| Sequence Fps | 30, 60 or a custom value 1..60 |
 | Developer Notes | optional free text, stored in `meta.json` |
-| FPS | 30, 60 or a custom value 1..60 |
 
 **Input Mapping**
 
 | Field | Meaning |
 |---|---|
+| Chips Tag | tag of the chip actors in UE |
+| Chips Count | total chips of the installation |
 | Start Universe | first universe of the installation; the tip shows it as `0.0.1 (U1)` |
 | Start Channel | first DMX channel of the first chip, the same in every universe (1..509) |
 | Chips Per Universe | **0 = auto**: as many as fit (128 with Start Channel 1) |
@@ -116,9 +117,20 @@ The last values are kept in `modules/recorder/settings.json`.
 **Post-processing**: *Skip first frames* drops N frames at the start.
 *Loop blend* is shown but not available yet.
 
-**Output folder**: where the zip is written. The folder is created if it does not exist.
+**Output**: *Folder* is where the zip is written; it is created if it does not exist.
 *Output file name* shows the final name, for example `Milano_2026_Installation_Random_Snakes_v1.zip`.
 Recording the same name again **replaces** the old file; a new version number gives a new file.
+*Compression Method* chooses how the zip is packed:
+
+| Method | Notes |
+|---|---|
+| deflate9 | default; opens everywhere, including Windows Explorer |
+| bzip2 | smaller than deflate9, slowest to pack |
+| LZMA | by far the smallest on real recordings; Windows Explorer may not open it, 7-Zip and the unpacker do |
+
+After saving, the log shows one line to compare the methods, for example
+`compression: LZMA, 40.24 MB -> 0.21 MB (195.3x), 7.8 s` (unpacked size, zip size, ratio,
+time of the whole save including the self-check). The unpacker accepts all three methods.
 
 The line under the form shows the layout: chips per universe, universes, values per frame,
 frames and the number of slices.
@@ -229,6 +241,7 @@ How it works:
 - Every zip is checked fully (format, frame sizes, value ranges) before anything is published.
 - A show with the same name is **replaced as a whole**; `meta.json` is written last, so UE
   never sees a half-written show.
+- Zips packed with deflate, bzip2, LZMA (or stored) are accepted.
 - Only one unpacker can run on a root folder at a time.
 - Stop it with Ctrl+C.
 
@@ -285,9 +298,17 @@ the local model are in `.clinerules/`. A task is started in Cline with:
 Execute task modules/<module>/docs/tasks/<ID>.md
 ```
 
-## Version 0.1.0
+## Versions
 
-First working version, tested with real recordings from TouchDesigner (14 universes,
-60 fps, no lost frames).
+**0.1.1** (2026-12-07)
+- Form regrouped: *Sequence (Show)* block with renamed fields, Chips Tag and Chips Count moved
+  to *Input Mapping*, the buttons moved into their blocks, *Output folder* renamed *Output*.
+- Compression choice: deflate9 (default), bzip2, LZMA, with a `compression: ...` log line.
+- The unpacker accepts bzip2 and LZMA zips.
+- First real comparison (TouchDesigner, 14 universes, 60 fps, 30 s): deflate9 38.81 MB -> 12.31 MB
+  (3.2x), bzip2 40.42 MB -> 4.82 MB (8.4x), LZMA 40.24 MB -> 0.21 MB (195.3x).
+
+**0.1.0** (2026-12-02): first working version, tested with real recordings from TouchDesigner
+(14 universes, 60 fps, no lost frames).
 
 Planned next: playback in Unreal Engine (parsing the show folders), loop blend.
