@@ -19,6 +19,7 @@ from recorder.core.fields import (
     validate_form,
 )
 from recorder.core.tips import field_tip, output_file_name
+from recorder.core.writer import COMPRESSION_LABELS, COMPRESSION_METHODS
 
 TEXT, NAME, DIGITS, IP, PATH = "text", "name", "digits", "ip", "path"
 FPS_PRESETS: tuple[str, ...] = ("30", "60")
@@ -26,36 +27,38 @@ FPS_CUSTOM: str = "custom"
 ERROR_COLOR: str = "#c62828"
 LABEL_WIDTH: int = 20
 ENTRY_WIDTH: int = 32
-TIP_WIDTH: int = 44
+TIP_WIDTH: int = 50
 SUMMARY_WRAP: int = 700
 TIP_STYLE: str = "Tip.TLabel"
 TIP_ERROR_STYLE: str = "TipError.TLabel"
 TIP_BACKGROUND: str = "#e6e8ef"
 TIP_COLOR: str = "#455a64"
 POINTER: str = "hand2"
+COMPRESSION_TITLE: str = "Compression Method"
+SEQUENCE_TITLE: str = "Sequence (Show)"
+NETWORK_TITLE: str = "Network"
 SECTIONS = (  # (title, ((key, label, kind), ...)), in this order
     (
-        "Show",
+        SEQUENCE_TITLE,
         (
             ("installation_name", "Installation Name", NAME),
-            ("chips_tag", "Chips Tag", TEXT),
-            ("chips", "Chips Count", DIGITS),
             ("sequence_name", "Sequence Name", NAME),
             ("sequence_version", "Sequence Version", DIGITS),
-            ("duration_s", "Duration (sec.)", DIGITS),
-            ("part_seconds", "Slice Size (sec.)", DIGITS),
-            ("developer_notes", "Developer Notes", TEXT),
+            ("duration_s", "Sequence Duration", DIGITS),
+            ("part_seconds", "Sequence Slice Length", DIGITS),
         ),
     ),
     (
         "Input Mapping",
         (
+            ("chips_tag", "Chips Tag", TEXT),
+            ("chips", "Chips Count", DIGITS),
             ("start_universe", "Start Universe", DIGITS),
             ("start_channel", "Start Channel", DIGITS),
             ("chips_per_universe", "Chips Per Universe", DIGITS),
         ),
     ),
-    ("Network", (("ip", "Listen IP", IP), ("port", "UDP Port", DIGITS))),
+    (NETWORK_TITLE, (("ip", "Listen IP", IP), ("port", "UDP Port", DIGITS))),
 )
 FILTERS: dict[str, Callable[[str], bool]] = {
     TEXT: allow_text_input,
@@ -102,6 +105,7 @@ class FormPanel(ttk.Frame):
         self._loop_blend_var = tk.StringVar(self, value="0")
         self._checkboxes: list[ttk.Checkbutton] = []
         self._radios: list[ttk.Radiobutton] = []
+        self._compression_radios: list[ttk.Radiobutton] = []
 
         for key in DEFAULTS:
             if key != "fps":
@@ -120,15 +124,20 @@ class FormPanel(ttk.Frame):
             block = self._block(title)
             for row, (key, label, kind) in enumerate(fields):
                 self._field_row(block, row, key, label, kind)
-            if title == "Show":
+            if title == SEQUENCE_TITLE:
                 self._build_fps_row(block, len(fields))
-            elif title == "Network":
+                self._field_row(
+                    block, len(fields) + 1, "developer_notes", "Developer Notes", TEXT
+                )
+                self.record_slot = self._slot(block, len(fields) + 2)
+            elif title == NETWORK_TITLE:
                 self._check(
                     block,
                     len(fields),
                     "wait_complete",
                     "Wait for complete source frames",
                 )
+                self.server_slot = self._slot(block, len(fields) + 1)
         self._build_post_processing()
         self._build_output_folder()
         self.summary_label = ttk.Label(
@@ -185,6 +194,12 @@ class FormPanel(ttk.Frame):
         self.entries[key] = entry
         self._tip(block, row, key)
 
+    def _slot(self, block: ttk.LabelFrame, row: int) -> ttk.Frame:
+        """An empty frame at the bottom of the block; the app puts its buttons in it."""
+        slot = ttk.Frame(block)
+        slot.grid(row=row, column=0, columnspan=3, sticky="we", pady=(6, 2))
+        return slot
+
     def _set_filter(self, entry: ttk.Entry, kind: str) -> None:
         """Attach the typing filter so wrong characters cannot be entered."""
         entry.configure(
@@ -193,7 +208,7 @@ class FormPanel(ttk.Frame):
 
     def _build_fps_row(self, block: ttk.LabelFrame, row: int) -> None:
         """FPS row: radiobuttons 30/60/Custom and the fps_custom entry in one frame."""
-        self._label(block, row, "FPS")
+        self._label(block, row, "Sequence Fps")
         box = ttk.Frame(block)
         box.grid(row=row, column=1, sticky="we")
         for choice in (*FPS_PRESETS, FPS_CUSTOM):
@@ -235,8 +250,8 @@ class FormPanel(ttk.Frame):
         self._loop_blend_check.grid(row=1, column=0, columnspan=2, sticky="w")
 
     def _build_output_folder(self) -> None:
-        """Folder row with Browse, the output file name and the hidden folder error."""
-        block = self._block("Output folder")
+        """Output block: folder row, file name, hidden error and the compression radios."""
+        block = self._block("Output")
         self._label(block, 0, "Folder")
         entry = ttk.Entry(
             block, textvariable=self.vars["output_dir"], width=ENTRY_WIDTH
@@ -256,6 +271,19 @@ class FormPanel(ttk.Frame):
         )
         self.folder_error.grid(row=2, column=1, columnspan=2, sticky="we")
         self.folder_error.grid_remove()
+        self._label(block, 3, COMPRESSION_TITLE)
+        box = ttk.Frame(block)
+        box.grid(row=3, column=1, columnspan=2, sticky="w")
+        for name in COMPRESSION_METHODS:
+            radio = ttk.Radiobutton(
+                box,
+                text=COMPRESSION_LABELS[name],
+                value=name,
+                variable=self.vars["compression"],
+                cursor=POINTER,
+            )
+            radio.pack(side="left", padx=(0, 12))
+            self._compression_radios.append(radio)
 
     def _browse(self) -> None:
         """Open the folder picker and store the chosen path."""
@@ -329,7 +357,12 @@ class FormPanel(ttk.Frame):
         state = "disabled" if locked else "normal"
         for entry in self.entries.values():
             entry.configure(state=state)
-        for widget in (*self._checkboxes, *self._radios, self._browse_button):
+        for widget in (
+            *self._checkboxes,
+            *self._radios,
+            *self._compression_radios,
+            self._browse_button,
+        ):
             widget.configure(state=state, cursor="" if locked else POINTER)
         self._loop_blend_check.configure(state="disabled")
         if not locked:

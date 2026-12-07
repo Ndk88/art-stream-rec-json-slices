@@ -23,6 +23,14 @@ def good() -> dict[str, str]:
     return values
 
 
+def block(form: FormPanel, title: str) -> ttk.LabelFrame:
+    """The child of the form that is a LabelFrame with the given title."""
+    for child in form.winfo_children():
+        if isinstance(child, ttk.LabelFrame) and str(child.cget("text")) == title:
+            return child
+    raise AssertionError(f"block {title!r} not found")
+
+
 class TestFormPanel(unittest.TestCase):
     def setUp(self) -> None:
         self.root = tk.Tk()
@@ -43,7 +51,7 @@ class TestFormPanel(unittest.TestCase):
         self.assertEqual(self.form.get_values(), good())
         values = good()
         values.update(chips="1536", fps="44", wait_complete="0", skip_enabled="1",
-                      developer_notes="hello")
+                      developer_notes="hello", compression="bzip2")
         self.form.set_values(values)
         self.assertEqual(self.form.get_values(), values)
         self.assertEqual(self.form.fps_choice.get(), "custom")
@@ -163,12 +171,78 @@ class TestFormPanel(unittest.TestCase):
     def test_labels(self) -> None:
         texts = [str(w.cget("text")) for block in self.form.winfo_children()
                  for w in block.winfo_children() if isinstance(w, ttk.Label)]
-        for text in ("Duration (sec.)", "Slice Size (sec.)", "Start Universe",
-                     "Chips Per Universe", "Output file name"):
+        for text in ("Sequence Duration", "Sequence Slice Length", "Sequence Fps",
+                     "Start Universe", "Chips Per Universe", "Output file name",
+                     "Compression Method"):
             self.assertIn(text, texts)
         for text in texts:
             self.assertNotIn("(0=", text)
             self.assertNotIn("port-address", text)
+
+    def test_block_titles(self) -> None:
+        frames = [c for c in self.form.winfo_children() if isinstance(c, ttk.LabelFrame)]
+        self.assertEqual(
+            [str(c.cget("text")) for c in frames],
+            ["Sequence (Show)", "Input Mapping", "Network", "Post-processing", "Output"],
+        )
+
+    def test_sequence_rows(self) -> None:
+        b = block(self.form, "Sequence (Show)")
+        labels = [w for w in b.winfo_children()
+                  if isinstance(w, ttk.Label) and int(str(w.grid_info()["column"])) == 0]
+        labels.sort(key=lambda w: int(str(w.grid_info()["row"])))
+        self.assertEqual(
+            [str(w.cget("text")) for w in labels],
+            ["Installation Name", "Sequence Name", "Sequence Version",
+             "Sequence Duration", "Sequence Slice Length", "Sequence Fps",
+             "Developer Notes"],
+        )
+        self.assertIs(self.form.record_slot.master, b)
+        info = self.form.record_slot.grid_info()
+        self.assertEqual(int(str(info["row"])), 7)
+        self.assertEqual(int(str(info["column"])), 0)
+        self.assertEqual(int(str(info["columnspan"])), 3)
+        self.assertIn("e", str(info["sticky"]))
+        self.assertIn("w", str(info["sticky"]))
+
+    def test_input_mapping_rows(self) -> None:
+        b = block(self.form, "Input Mapping")
+        labels = [w for w in b.winfo_children()
+                  if isinstance(w, ttk.Label) and int(str(w.grid_info()["column"])) == 0]
+        labels.sort(key=lambda w: int(str(w.grid_info()["row"])))
+        self.assertEqual(
+            [str(w.cget("text")) for w in labels],
+            ["Chips Tag", "Chips Count", "Start Universe", "Start Channel",
+             "Chips Per Universe"],
+        )
+
+    def test_server_slot(self) -> None:
+        self.assertIs(self.form.server_slot.master, block(self.form, "Network"))
+        info = self.form.server_slot.grid_info()
+        self.assertEqual(int(str(info["row"])), 3)
+        self.assertEqual(int(str(info["columnspan"])), 3)
+        self.assertIn("e", str(info["sticky"]))
+        self.assertIn("w", str(info["sticky"]))
+
+    def test_compression_radios(self) -> None:
+        radios = self.form._compression_radios
+        self.assertEqual([str(r.cget("text")) for r in radios],
+                         ["deflate9", "bzip2", "LZMA"])
+        self.assertEqual([str(r.cget("value")) for r in radios],
+                         ["deflate9", "bzip2", "lzma"])
+        self.assertEqual(self.form.get_values()["compression"], "deflate9")
+        self.form.vars["compression"].set("lzma")
+        self.assertEqual(self.form.get_values()["compression"], "lzma")
+        for radio in radios:
+            self.assertEqual(str(radio.cget("cursor")), POINTER)
+        self.form.set_locked(True)
+        for radio in radios:
+            self.assertEqual(str(radio.cget("state")), "disabled")
+            self.assertEqual(str(radio.cget("cursor")), "")
+        self.form.set_locked(False)
+        for radio in radios:
+            self.assertEqual(str(radio.cget("state")), "normal")
+            self.assertEqual(str(radio.cget("cursor")), POINTER)
 
     def test_fps_row(self) -> None:
         self.assertEqual([str(r.cget("text")) for r in self.form._radios], ["30", "60", "Custom"])
