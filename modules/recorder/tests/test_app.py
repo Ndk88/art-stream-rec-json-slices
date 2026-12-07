@@ -168,6 +168,20 @@ class AppTests(unittest.TestCase):
         self.assertEqual(set(BUTTON_COLORS), {READY, STOP, LOCKED})
         self.assertEqual(len({BUTTON_COLORS[kind][0] for kind in (READY, STOP, LOCKED)}), 3)
 
+    def test_buttons_in_blocks(self) -> None:
+        self.assertIs(self.app.record_button.master, self.app.form.record_slot)
+        self.assertIs(self.app.server_button.master, self.app.form.server_slot)
+        for button in (self.app.record_button, self.app.server_button):
+            self.assertEqual(button.pack_info()["fill"], "x")
+            self.assertEqual(int(str(button.cget("pady"))), 6)
+
+    def test_right_column(self) -> None:
+        right = self.app.status_view.master
+        self.assertEqual(right.winfo_children(), [self.app.status_view])
+
+    def test_title(self) -> None:
+        self.assertEqual(self.app.root.title(), "Art-Stream Recorder 0.1.1")
+
     def test_close_saves_settings(self) -> None:
         self.app.form.vars["chips"].set("300")
         self.app.close()

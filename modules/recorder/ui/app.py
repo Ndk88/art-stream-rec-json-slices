@@ -58,19 +58,21 @@ class RecorderApp:
         self.worker: Worker | None = None
         self.form = FormPanel(root, load_settings(settings_path), on_change=self._update_buttons)
         self.form.grid(row=0, column=0, sticky="nsw", padx=4, pady=4)
-        right = ttk.Frame(root)  # right column: button row on top, status view below
+        right = ttk.Frame(root)  # right column: only the status view
         right.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
-        buttons = ttk.Frame(right)
-        buttons.pack(fill="x")
         self.button_font = tkfont.nametofont("TkDefaultFont").copy()  # keep referenced!
         self.button_font.configure(size=int(self.button_font.actual("size")) + 3, weight="bold")
-        self.server_button = self._make_button(buttons, SERVER_START_TEXT, self.toggle_server)
-        self.server_button.pack(side="left", padx=(0, 8))
-        self.record_button = self._make_button(buttons, RECORD_START_TEXT, self.toggle_record)
-        self.record_button.pack(side="left")
+        self.record_button = self._make_button(
+            self.form.record_slot, RECORD_START_TEXT, self.toggle_record
+        )
+        self.record_button.pack(fill="x")
+        self.server_button = self._make_button(
+            self.form.server_slot, SERVER_START_TEXT, self.toggle_server
+        )
+        self.server_button.pack(fill="x")
         self._last_state = "stopped"
         self.status_view = StatusView(right)
-        self.status_view.pack(fill="both", expand=True, pady=(4, 0))
+        self.status_view.pack(fill="both", expand=True)
         root.columnconfigure(1, weight=1)
         root.rowconfigure(0, weight=1)
         root.title(TITLE)
