@@ -13,16 +13,30 @@ from recorder.core.fields import (
     allow_text_input,
     is_ipv4,
     is_latin_text,
+    is_patch_mode,
     parse_form,
+    per_universe_text,
     summary_line,
     universe_hint,
     validate_form,
 )
+from recorder.core.patch_csv import parse_patch
+
+OK = parse_patch(b"CHIP_ID,X,Y,Z,U,C\n1,0,0,0,1,1\n2,0,0,0,1,5\n3,0,0,0,2,1\n", "p.csv")
+SAME = parse_patch(b"CHIP_ID,X,Y,Z,U,C\n1,0,0,0,1,1\n2,0,0,0,2,1\n", "p.csv")
+BAD = parse_patch(b"CHIP_ID,X,Y,Z,U,C\n2,0,0,0,1,1\n", "p.csv")
 
 
 def good() -> dict[str, str]:
     values = dict(DEFAULTS)
     values["output_dir"] = "C:\\Users\\Андрей\\shows"
+    return values
+
+
+def patched() -> dict[str, str]:
+    """good() in patch mode; the manual mapping fields are broken on purpose."""
+    values = good()
+    values.update(patch_csv="p.csv", chips="abc", chips_per_universe="999")
     return values
 
 
@@ -144,8 +158,8 @@ class TestValidateForm(unittest.TestCase):
         self.assertEqual(validate_form(values), {"fps": "numbers only"})
 
     def test_compression(self):
-        self.assertEqual(list(DEFAULTS)[-1], "compression")
-        self.assertEqual(DEFAULTS["compression"], "deflate9")
+        self.assertEqual(list(DEFAULTS)[-2], "compression")
+        self.assertEqual(DEFAULTS["compression"], "lzma")
         for value in ("deflate9", "bzip2", "lzma"):
             with self.subTest(value=value):
                 values = good()
@@ -261,6 +275,50 @@ class TestSummaryLine(unittest.TestCase):
         self.assertEqual(validate_form(values), {"installation_name": "max 40 characters"})
         values["chips_tag"] = "z" * 60
         self.assertEqual(validate_form(values), {"installation_name": "max 40 characters"})
+
+
+class TestPatchMode(unittest.TestCase):
+    def test_patch_key(self):
+        self.assertEqual(list(DEFAULTS)[-1], "patch_csv")
+        self.assertEqual(DEFAULTS["patch_csv"], "")
+        self.assertFalse(is_patch_mode({}))
+        self.assertFalse(is_patch_mode({"patch_csv": ""}))
+        self.assertFalse(is_patch_mode({"patch_csv": "  "}))
+        self.assertTrue(is_patch_mode({"patch_csv": "a.csv"}))
+
+    def test_patch_mode_validation(self):
+        self.assertEqual(validate_form(patched(), OK), {})
+        self.assertEqual(validate_form(patched()), {"patch_csv": "patch CSV not loaded"})
+        self.assertEqual(
+            validate_form(patched(), BAD), {"patch_csv": "row 2: CHIP_ID 2, expected 1"}
+        )
+        values = good()
+        values["chips"] = "abc"
+        self.assertEqual(validate_form(values, OK), {"chips": "numbers only"})
+
+    def test_parse_form_patch(self):
+        self.assertIs(parse_form(patched(), OK).layout, OK.layout)
+        self.assertEqual(parse_form(good(), OK).layout, make_layout(104, 0, 1, 0))
+        with self.assertRaises(ValueError) as ctx:
+            parse_form(patched())
+        self.assertEqual(str(ctx.exception), "patch_csv: patch CSV not loaded")
+
+    def test_summary_patch(self):
+        self.assertEqual(
+            summary_line(patched(), OK),
+            "1-2 chips/universe | 2 universes | stride 12 | 600 frames | 1 slices",
+        )
+        self.assertEqual(
+            summary_line(patched(), SAME),
+            "1 chips/universe | 2 universes | stride 8 | 600 frames | 1 slices",
+        )
+        self.assertEqual(summary_line(patched(), BAD), "Check the highlighted fields")
+
+    def test_per_universe_text(self):
+        self.assertEqual(per_universe_text(good(), make_layout(104, 0, 1, 0)), "128")
+        values = good()
+        values["chips_per_universe"] = "50"
+        self.assertEqual(per_universe_text(values, make_layout(104, 0, 1, 50)), "50")
 
 
 if __name__ == "__main__":

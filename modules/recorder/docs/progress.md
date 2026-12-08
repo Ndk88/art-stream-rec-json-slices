@@ -28,6 +28,7 @@
 | R24  | form: Sequence (Show), slots, Output     | done   |
 | R25  | app: buttons inside the form blocks      | done   |
 | R26  | core/patch_csv.py + tests                | done   |
+| R27  | core: patch mode in fields.py, LZMA default, 0.1.2 | done   |
 
 ## Notes
 
@@ -65,3 +66,4 @@
 2026-12-07: R24 done — form.py per ARCHITECTURE 14.3 (Sequence (Show) block with renamed labels + Developer Notes row + record_slot, Input Mapping regrouped, server_slot in Network, Output block with compression radios in _compression_radios, TIP_WIDTH 50), 5 new/updated unittest tests, full recorder suite of 151 tests all pass, 2 runs in a row.
 2026-12-07: R25 done — app.py per ARCHITECTURE 14.4 (button row deleted; record button packed fill="x" in form.record_slot, server button in form.server_slot; right column holds only the StatusView), 3 new unittest tests, full recorder suite of 154 tests all pass, 3 runs in a row.
 2026-12-08: R26 done — new core/patch_csv.py per ARCHITECTURE 15.1 (PatchResult, parse_patch 6 steps never raising, read_patch, patch_summary/patch_tip/patch_log_lines), 13 new unittest tests all pass; other recorder tests (test_fields/test_form/test_app) still fail on the removed Layout.chips_per_universe until R27, as expected.
+2026-12-08: R27 done — fields.py per ARCHITECTURE 15.2 (patch_csv DEFAULTS key, is_patch_mode, _layout, per_universe_text; validate_form/parse_form/summary_line take an optional patch, patch mode skips LAYOUT_KEYS checks), writer.py DEFAULT_COMPRESSION "lzma", worker.py RECORDER_VERSION 0.1.2, 5 new + 6 updated unittest tests, full recorder suite of 172 tests all pass in ~8.6 s, 3 runs in a row; fields.py is 306 lines (allowed by the task, target was about 285).

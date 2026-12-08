@@ -230,9 +230,9 @@ class TestFormPanel(unittest.TestCase):
                          ["deflate9", "bzip2", "LZMA"])
         self.assertEqual([str(r.cget("value")) for r in radios],
                          ["deflate9", "bzip2", "lzma"])
-        self.assertEqual(self.form.get_values()["compression"], "deflate9")
-        self.form.vars["compression"].set("lzma")
         self.assertEqual(self.form.get_values()["compression"], "lzma")
+        self.form.vars["compression"].set("deflate9")
+        self.assertEqual(self.form.get_values()["compression"], "deflate9")
         for radio in radios:
             self.assertEqual(str(radio.cget("cursor")), POINTER)
         self.form.set_locked(True)

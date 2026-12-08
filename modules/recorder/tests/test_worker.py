@@ -178,13 +178,13 @@ class WorkerTests(unittest.TestCase):
             self.assertTrue(wait_for(lambda: self.has("record armed: waiting for Art-Net")))
             self.assertTrue(wait_for(lambda: self.has("saving")))
             self.assertTrue(wait_for(lambda: self.has("saved: ")))
-            self.assertTrue(wait_for(lambda: self.has("compression: deflate9, ")))
+            self.assertTrue(wait_for(lambda: self.has("compression: LZMA, ")))
             sender.stop()
         saved = next(m for m in self.messages if m.startswith("saved: "))
         self.assertEqual(saved[len("saved: "):], str(self.out / ZIP_NAME))
         index = self.messages.index(saved)
         compression_msg = self.messages[index + 1]
-        self.assertTrue(compression_msg.startswith("compression: deflate9, "))
+        self.assertTrue(compression_msg.startswith("compression: LZMA, "))
         self.assertTrue(compression_msg.endswith(" s"))
         meta = self.read_meta()["meta"]
         self.assertEqual(meta["seq_f"], "30")
@@ -204,7 +204,7 @@ class WorkerTests(unittest.TestCase):
         self.worker = None
 
     def test_compression_recording(self) -> None:
-        config = dataclasses.replace(make_config(self.out), compression="lzma")
+        config = dataclasses.replace(make_config(self.out), compression="deflate9")
         w = Worker(config)
         self.worker = w
         w.start()
@@ -216,12 +216,12 @@ class WorkerTests(unittest.TestCase):
             sender.stop()
         with zipfile.ZipFile(self.out / ZIP_NAME) as zf:
             for name in zf.namelist():
-                self.assertEqual(zf.getinfo(name).compress_type, zipfile.ZIP_LZMA)
-        self.assertTrue(self.has("compression: LZMA, "))
+                self.assertEqual(zf.getinfo(name).compress_type, zipfile.ZIP_DEFLATED)
+        self.assertTrue(self.has("compression: deflate9, "))
         self.worker = None
 
     def test_version(self) -> None:
-        self.assertEqual(RECORDER_VERSION, "0.1.1")
+        self.assertEqual(RECORDER_VERSION, "0.1.2")
 
     def test_manual_stop(self) -> None:
         w = self.start(duration_frames=0)

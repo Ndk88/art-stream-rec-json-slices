@@ -10,7 +10,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from common.format import MAX_NAME_LENGTH, Layout, ShowInfo, make_layout
+from common.format import (
+    MAX_NAME_LENGTH,
+    Layout,
+    ShowInfo,
+    make_layout,
+    max_chips_per_universe,
+)
+from recorder.core.patch_csv import PatchResult, patch_tip
 from recorder.core.writer import COMPRESSION_METHODS, DEFAULT_COMPRESSION
 
 # --- constants -------------------------------------------------------------
@@ -36,6 +43,7 @@ DEFAULTS: dict[str, str] = {
     "port": "6454",
     "output_dir": "",
     "compression": DEFAULT_COMPRESSION,
+    "patch_csv": "",   # patch CSV path; "" = manual mapping
 }
 REQUIRED_TEXT_KEYS: tuple[str, ...] = ("installation_name", "chips_tag", "sequence_name")
 TEXT_KEYS: tuple[str, ...] = REQUIRED_TEXT_KEYS + ("developer_notes",)
@@ -134,12 +142,28 @@ def _is_digits(text: str) -> bool:
     return bool(text) and text.isascii() and text.isdigit()
 
 
-def validate_form(values: Mapping[str, str]) -> dict[str, str]:
+def is_patch_mode(values: Mapping[str, str]) -> bool:
+    """True when a patch CSV file name is set ("" = manual mapping)."""
+    return bool(values.get("patch_csv", "").strip())
+
+
+def validate_form(
+    values: Mapping[str, str], patch: PatchResult | None = None
+) -> dict[str, str]:
     """Validate the form; returns {key: message}, empty when valid.
 
     A missing key counts as "". Each key gets at most one message.
+    In patch mode the mapping fields (LAYOUT_KEYS) are not checked: the
+    layout comes from the patch CSV. patch is ignored in manual mode.
     """
     errors: dict[str, str] = {}
+    patch_mode = is_patch_mode(values)
+
+    if patch_mode:
+        if patch is None:
+            errors["patch_csv"] = "patch CSV not loaded"
+        elif patch.layout is None:
+            errors["patch_csv"] = patch_tip(patch)
 
     for key in TEXT_KEYS:
         text = values.get(key, "")
@@ -151,6 +175,8 @@ def validate_form(values: Mapping[str, str]) -> dict[str, str]:
             errors[key] = f"max {MAX_NAME_LENGTH} characters"
 
     for key, (low, high) in INT_RANGES.items():
+        if patch_mode and key in LAYOUT_KEYS:
+            continue
         text = values.get(key, "")
         if not _is_digits(text):
             errors[key] = "numbers only"
@@ -170,7 +196,7 @@ def validate_form(values: Mapping[str, str]) -> dict[str, str]:
     if values.get("compression", "") not in COMPRESSION_METHODS:
         errors["compression"] = "unknown compression method"
 
-    if all(key not in errors for key in LAYOUT_KEYS):
+    if not patch_mode and all(key not in errors for key in LAYOUT_KEYS):
         try:
             make_layout(
                 int(values["chips"]),
@@ -190,13 +216,27 @@ def validate_form(values: Mapping[str, str]) -> dict[str, str]:
     return errors
 
 
-def parse_form(values: Mapping[str, str]) -> RecordConfig:
+def _layout(values: Mapping[str, str], patch: PatchResult | None) -> Layout:
+    """Layout for valid values: the patch layout in patch mode, manual otherwise."""
+    if is_patch_mode(values):
+        return patch.layout  # type: ignore[union-attr]
+    return make_layout(
+        int(values["chips"]),
+        int(values["start_universe"]),
+        int(values["start_channel"]),
+        int(values["chips_per_universe"]),
+    )
+
+
+def parse_form(
+    values: Mapping[str, str], patch: PatchResult | None = None
+) -> RecordConfig:
     """Turn valid form values into a RecordConfig.
 
     Raises ValueError('key: message') for the alphabetically first error
     when the form is invalid.
     """
-    errors = validate_form(values)
+    errors = validate_form(values, patch)
     if errors:
         key = sorted(errors)[0]
         raise ValueError(f"{key}: {errors[key]}")
@@ -208,12 +248,7 @@ def parse_form(values: Mapping[str, str]) -> RecordConfig:
             sequence_name=values["sequence_name"].strip(),
             sequence_version=int(values["sequence_version"]),
         ),
-        layout=make_layout(
-            int(values["chips"]),
-            int(values["start_universe"]),
-            int(values["start_channel"]),
-            int(values["chips_per_universe"]),
-        ),
+        layout=_layout(values, patch),
         fps=int(values["fps"]),
         duration_frames=int(values["duration_s"]) * int(values["fps"]),
         frames_per_part=int(values["part_seconds"]) * int(values["fps"]),
@@ -227,22 +262,40 @@ def parse_form(values: Mapping[str, str]) -> RecordConfig:
     )
 
 
-def summary_line(values: Mapping[str, str]) -> str:
+def per_universe_text(values: Mapping[str, str], layout: Layout) -> str:
+    """The chips/universe part of the summary head.
+
+    Manual mode: the chips_per_universe field resolved ("0" -> the maximum
+    for the start channel). Patch mode: the slice count, a range when the
+    universes differ, e.g. "55-118".
+    """
+    if not is_patch_mode(values):
+        text = values.get("chips_per_universe", "")
+        if text == "0":
+            return str(max_chips_per_universe(int(values["start_channel"])))
+        return text
+    counts = [s.chip_count for s in layout.slices]
+    if min(counts) == max(counts):
+        return str(counts[0])
+    return f"{min(counts)}-{max(counts)}"
+
+
+def summary_line(
+    values: Mapping[str, str], patch: PatchResult | None = None
+) -> str:
     """One-line calculated summary for the form (or a hint to fix errors)."""
-    errors = validate_form(values)
-    if any(key in errors for key in (*LAYOUT_KEYS, "fps", "duration_s", "part_seconds")):
+    errors = validate_form(values, patch)
+    if any(
+        key in errors
+        for key in (*LAYOUT_KEYS, "patch_csv", "fps", "duration_s", "part_seconds")
+    ):
         return "Check the highlighted fields"
 
-    layout = make_layout(
-        int(values["chips"]),
-        int(values["start_universe"]),
-        int(values["start_channel"]),
-        int(values["chips_per_universe"]),
-    )
+    layout = _layout(values, patch)
     fps = int(values["fps"])
     per_slice = int(values["part_seconds"]) * fps
     head = (
-        f"{layout.chips_per_universe} chips/universe | "
+        f"{per_universe_text(values, layout)} chips/universe | "
         f"{layout.universes} universes | stride {layout.stride}"
     )
     duration_s = int(values["duration_s"])

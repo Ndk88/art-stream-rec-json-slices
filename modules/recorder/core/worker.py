@@ -23,7 +23,7 @@ from recorder.core.writer import PartWriter, compression_line
 
 # --- constants -------------------------------------------------------------
 
-RECORDER_VERSION: str = "0.1.1"
+RECORDER_VERSION: str = "0.1.2"
 RECV_BUFSIZE: int = 2048
 SOCKET_TIMEOUT: float = 0.005
 RCVBUF_BYTES: int = 8 * 1024 * 1024

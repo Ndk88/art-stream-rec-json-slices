@@ -180,7 +180,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(right.winfo_children(), [self.app.status_view])
 
     def test_title(self) -> None:
-        self.assertEqual(self.app.root.title(), "Art-Stream Recorder 0.1.1")
+        self.assertEqual(self.app.root.title(), "Art-Stream Recorder 0.1.2")
 
     def test_close_saves_settings(self) -> None:
         self.app.form.vars["chips"].set("300")

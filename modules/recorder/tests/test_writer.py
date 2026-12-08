@@ -102,7 +102,7 @@ class TestPartWriter(unittest.TestCase):
                 zf.namelist(), ["seq_slice_0000.json", "seq_slice_0001.json", "seq_slice_0002.json", "meta.json"]
             )
             for entry in zf.infolist():
-                self.assertEqual(entry.compress_type, zipfile.ZIP_DEFLATED)
+                self.assertEqual(entry.compress_type, zipfile.ZIP_LZMA)
             meta_doc = json.loads(zf.read("meta.json"))
             decoded: list[bytes] = []
             for name in zf.namelist():
@@ -148,7 +148,7 @@ class TestPartWriter(unittest.TestCase):
     def test_constants(self):
         """The compression constants match ARCHITECTURE 14.1."""
         self.assertEqual(COMPRESSION_METHODS, ("deflate9", "bzip2", "lzma"))
-        self.assertEqual(DEFAULT_COMPRESSION, "deflate9")
+        self.assertEqual(DEFAULT_COMPRESSION, "lzma")
         self.assertEqual(ZIP_METHODS["deflate9"], (zipfile.ZIP_DEFLATED, 9))
         self.assertEqual(ZIP_METHODS["bzip2"], (zipfile.ZIP_BZIP2, 9))
         self.assertEqual(ZIP_METHODS["lzma"], (zipfile.ZIP_LZMA, None))

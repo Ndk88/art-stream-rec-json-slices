@@ -35,7 +35,7 @@ ZIP_METHODS: dict[str, tuple[int, int | None]] = {   # name -> (zipfile method, 
     "lzma": (zipfile.ZIP_LZMA, None),    # zipfile has no level for LZMA
 }
 COMPRESSION_METHODS: tuple[str, ...] = tuple(ZIP_METHODS)   # ("deflate9", "bzip2", "lzma")
-DEFAULT_COMPRESSION: str = "deflate9"
+DEFAULT_COMPRESSION: str = "lzma"
 COMPRESSION_LABELS: dict[str, str] = {"deflate9": "deflate9", "bzip2": "bzip2", "lzma": "LZMA"}
 MIB: int = 1024 * 1024
 
