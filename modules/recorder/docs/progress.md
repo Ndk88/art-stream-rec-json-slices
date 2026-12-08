@@ -27,6 +27,7 @@
 | R23  | core: compression field, version 0.1.1   | done   |
 | R24  | form: Sequence (Show), slots, Output     | done   |
 | R25  | app: buttons inside the form blocks      | done   |
+| R26  | core/patch_csv.py + tests                | done   |
 
 ## Notes
 
@@ -63,3 +64,4 @@
 2026-12-07: R23 done — fields.py (compression DEFAULTS key, validate_form check, RecordConfig.compression), settings.py (compression fallback to default), tips.py (duration_s tip), worker.py (RECORDER_VERSION 0.1.1, compression line after "saved:"), 4 new/updated unittest tests, full recorder suite of 146 tests all pass, 3 runs in a row.
 2026-12-07: R24 done — form.py per ARCHITECTURE 14.3 (Sequence (Show) block with renamed labels + Developer Notes row + record_slot, Input Mapping regrouped, server_slot in Network, Output block with compression radios in _compression_radios, TIP_WIDTH 50), 5 new/updated unittest tests, full recorder suite of 151 tests all pass, 2 runs in a row.
 2026-12-07: R25 done — app.py per ARCHITECTURE 14.4 (button row deleted; record button packed fill="x" in form.record_slot, server button in form.server_slot; right column holds only the StatusView), 3 new unittest tests, full recorder suite of 154 tests all pass, 3 runs in a row.
+2026-12-08: R26 done — new core/patch_csv.py per ARCHITECTURE 15.1 (PatchResult, parse_patch 6 steps never raising, read_patch, patch_summary/patch_tip/patch_log_lines), 13 new unittest tests all pass; other recorder tests (test_fields/test_form/test_app) still fail on the removed Layout.chips_per_universe until R27, as expected.
