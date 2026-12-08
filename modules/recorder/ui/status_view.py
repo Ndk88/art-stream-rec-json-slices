@@ -23,8 +23,9 @@ COLUMN_WIDTHS: tuple[int, ...] = (150, 90, 70, 70, 100, 70)
 STALE_AFTER: float = 1.0
 MAX_LOG_LINES: int = 500
 MAX_IGNORED_SHOWN: int = 4
-LOG_COLORS: dict[str, str] = {"error": "#c62828", "success": "#2e7d32"}
-WARNING_COLOR: str = "#e65100"          # orange: ignored universes
+WARNING_COLOR: str = "#e65100"     # orange: ignored universes, log warnings
+LOG_COLORS: dict[str, str] = {"error": "#c62828", "success": "#2e7d32",
+                              "warning": WARNING_COLOR}
 STOPPED_LINE: str = "server stopped"
 STATE_TEXT: dict[str, str] = {"listening": "server listening", "armed": "record armed"}
 RECORD_STATES: tuple[str, ...] = (STATE_ARMED, STATE_RECORDING, STATE_SAVING)
@@ -54,12 +55,14 @@ def log_stamp(t: datetime) -> str:
 
 
 def log_kind(line: str) -> str:
-    """Log colour kind of a line: ``error``, ``success`` or ``normal``."""
+    """Log colour kind of a line: error, success, warning or normal."""
     if (line.startswith("error") or line.startswith("cannot")
             or line.endswith("unexpectedly") or line == "recording aborted"):
         return "error"
     if line.startswith("saved:"):
         return "success"
+    if line.startswith("warning:"):
+        return "warning"
     return "normal"
 
 

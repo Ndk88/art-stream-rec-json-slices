@@ -7,17 +7,21 @@ summary line produced by recorder.core.fields and recorder.core.tips.
 
 import tkinter as tk
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from tkinter import filedialog, ttk
 
 from recorder.core.fields import (
     DEFAULTS,
+    LAYOUT_KEYS,
     allow_digits_input,
     allow_ip_input,
     allow_name_input,
     allow_text_input,
+    is_patch_mode,
     summary_line,
     validate_form,
 )
+from recorder.core.patch_csv import PatchResult, patch_tip, read_patch
 from recorder.core.tips import field_tip, output_file_name
 from recorder.core.writer import COMPRESSION_LABELS, COMPRESSION_METHODS
 
@@ -31,12 +35,19 @@ TIP_WIDTH: int = 50
 SUMMARY_WRAP: int = 700
 TIP_STYLE: str = "Tip.TLabel"
 TIP_ERROR_STYLE: str = "TipError.TLabel"
+TIP_OK_STYLE: str = "TipOk.TLabel"     # tip background, foreground OK_COLOR
+OK_COLOR: str = "#2e7d32"
 TIP_BACKGROUND: str = "#e6e8ef"
 TIP_COLOR: str = "#455a64"
 POINTER: str = "hand2"
 COMPRESSION_TITLE: str = "Compression Method"
 SEQUENCE_TITLE: str = "Sequence (Show)"
 NETWORK_TITLE: str = "Network"
+MAPPING_TITLE: str = "Input Mapping"
+PATCH_LABEL: str = "Patch CSV"
+PATCH_FILETYPES: tuple[tuple[str, str], ...] = (("CSV files", "*.csv"),)
+FROM_PATCH: str = "from CSV"           # shown in a mapping entry without a CSV value
+FROM_PATCH_TIP: str = "From the patch CSV"
 SECTIONS = (  # (title, ((key, label, kind), ...)), in this order
     (
         SEQUENCE_TITLE,
@@ -49,7 +60,7 @@ SECTIONS = (  # (title, ((key, label, kind), ...)), in this order
         ),
     ),
     (
-        "Input Mapping",
+        MAPPING_TITLE,
         (
             ("chips_tag", "Chips Tag", TEXT),
             ("chips", "Chips Count", DIGITS),
@@ -81,6 +92,7 @@ class FormPanel(ttk.Frame):
         master: tk.Misc,
         values: Mapping[str, str],
         on_change: Callable[[], None] | None = None,
+        on_patch: Callable[[PatchResult | None], None] | None = None,
     ) -> None:
         super().__init__(master)
         style = ttk.Style(self)
@@ -93,6 +105,12 @@ class FormPanel(ttk.Frame):
             foreground=ERROR_COLOR,
             padding=(6, 1),
         )
+        style.configure(
+            TIP_OK_STYLE,
+            background=TIP_BACKGROUND,
+            foreground=OK_COLOR,
+            padding=(6, 1),
+        )
         self.vars: dict[str, tk.StringVar] = {}
         self.entries: dict[str, ttk.Entry] = {}
         self.tip_labels: dict[str, ttk.Label] = {}
@@ -101,6 +119,10 @@ class FormPanel(ttk.Frame):
         self.fps_choice = tk.StringVar(self, value=FPS_PRESETS[-1])
         self.locked: bool = False
         self.on_change: Callable[[], None] | None = None
+        self.on_patch: Callable[[PatchResult | None], None] | None = None
+        self.patch: PatchResult | None = None
+        self._patch_path: str = ""
+        self._patch_vars: dict[str, tk.StringVar] = {}
         self._loading: bool = False
         self._loop_blend_var = tk.StringVar(self, value="0")
         self._checkboxes: list[ttk.Checkbutton] = []
@@ -111,19 +133,25 @@ class FormPanel(ttk.Frame):
             if key != "fps":
                 self.vars[key] = tk.StringVar(self, value="")
         self.vars["fps_custom"] = tk.StringVar(self, value="")
+        for key in LAYOUT_KEYS:
+            self._patch_vars[key] = tk.StringVar(self, value="")
         for variable in (*self.vars.values(), self.fps_choice):
             variable.trace_add("write", lambda *_: self._changed())
 
         self._build()
         self.set_values(values)
         self.on_change = on_change
+        self.on_patch = on_patch
 
     def _build(self) -> None:
         """Create the layout blocks, top to bottom."""
         for title, fields in SECTIONS:
             block = self._block(title)
+            offset = 2 if title == MAPPING_TITLE else 0
+            if offset:
+                self._build_patch_rows(block)
             for row, (key, label, kind) in enumerate(fields):
-                self._field_row(block, row, key, label, kind)
+                self._field_row(block, row + offset, key, label, kind)
             if title == SEQUENCE_TITLE:
                 self._build_fps_row(block, len(fields))
                 self._field_row(
@@ -193,6 +221,29 @@ class FormPanel(ttk.Frame):
         entry.grid(row=row, column=1, sticky="we", pady=1)
         self.entries[key] = entry
         self._tip(block, row, key)
+
+    def _build_patch_rows(self, block: ttk.LabelFrame) -> None:
+        """Patch CSV row (row 0) and the Browse/Unlink buttons (row 1)."""
+        self._label(block, 0, PATCH_LABEL)
+        entry = ttk.Entry(
+            block,
+            textvariable=self.vars["patch_csv"],
+            width=ENTRY_WIDTH,
+            state="readonly",
+        )
+        entry.grid(row=0, column=1, sticky="we", pady=1)
+        self.entries["patch_csv"] = entry
+        self._tip(block, 0, "patch_csv")
+        tip = self.tip_labels["patch_csv"]
+        tip.configure(wraplength=tip.winfo_reqwidth())  # wrap inside the tip column
+        box = ttk.Frame(block)
+        box.grid(row=1, column=1, sticky="w", pady=(0, 2))
+        self._patch_buttons: list[ttk.Button] = []
+        for text, command in (("Browse...", self._browse_patch),
+                              ("Unlink", self._unlink_patch)):
+            button = ttk.Button(box, text=text, command=command, cursor=POINTER)
+            button.pack(side="left", padx=(0, 6))
+            self._patch_buttons.append(button)
 
     def _slot(self, block: ttk.LabelFrame, row: int) -> ttk.Frame:
         """An empty frame at the bottom of the block; the app puts its buttons in it."""
@@ -291,12 +342,73 @@ class FormPanel(ttk.Frame):
         if chosen:
             self.vars["output_dir"].set(chosen)
 
+    def load_patch(self) -> None:
+        """Read the patch CSV named in vars["patch_csv"]; notify on_patch when set."""
+        path = self.vars["patch_csv"].get().strip()
+        self._patch_path = path
+        self.patch = read_patch(Path(path)) if path else None
+        self._apply_mapping_mode()
+        if self.on_patch is not None:
+            self.on_patch(self.patch)
+
+    def reload_patch(self) -> bool:
+        """Re-read the linked file; True when its content changed (no on_patch call)."""
+        if self._patch_path == "":
+            return False
+        patch = read_patch(Path(self._patch_path))
+        if self.patch is not None and patch.sha256 == self.patch.sha256:
+            return False
+        self.patch = patch
+        self._apply_mapping_mode()
+        self.refresh()
+        return True
+
+    def _browse_patch(self) -> None:
+        """Open the CSV file picker and link the chosen file."""
+        chosen = filedialog.askopenfilename(parent=self, filetypes=PATCH_FILETYPES)
+        if chosen:
+            self.vars["patch_csv"].set(chosen)
+
+    def _unlink_patch(self) -> None:
+        """Unlink the patch CSV; the form goes back to manual mapping."""
+        self.vars["patch_csv"].set("")
+
+    def _patch_text(self, key: str) -> str:
+        """Text of one mapping entry in patch mode (FROM_PATCH without a layout)."""
+        layout = self.patch.layout if self.patch is not None else None
+        if layout is None:
+            return FROM_PATCH
+        if key == "chips":
+            return str(layout.chips)
+        if key == "start_universe":
+            return str(layout.slices[0].port_address)
+        if key == "start_channel":
+            return str(layout.slices[0].dmx_offset + 1)
+        return FROM_PATCH  # chips_per_universe
+
+    def _apply_mapping_mode(self) -> None:
+        """Show the CSV values in the mapping entries in patch mode, manual in manual."""
+        patch_mode = self._patch_path != ""
+        for key in LAYOUT_KEYS:
+            entry = self.entries[key]
+            if patch_mode:
+                self._patch_vars[key].set(self._patch_text(key))
+                entry.configure(textvariable=self._patch_vars[key], state="disabled")
+            else:
+                entry.configure(
+                    textvariable=self.vars[key],
+                    state="disabled" if self.locked else "normal",
+                )
+
     # --- behaviour -----------------------------------------------------------
 
     def _changed(self) -> None:
-        """Trace callback: keep the fps entry state fresh, refresh, notify."""
+        """Trace callback: load a changed patch, keep the fps entry state fresh."""
         if self._loading:
             return
+        path = self.vars["patch_csv"].get().strip()
+        if path != self._patch_path:
+            self.load_patch()
         if not self.locked:
             self._apply_fps_custom_state()
         self.refresh()
@@ -336,10 +448,15 @@ class FormPanel(ttk.Frame):
     def refresh(self) -> dict[str, str]:
         """Re-run validation; show tips or errors, the output file name and the summary."""
         values = self.get_values()
-        errors = validate_form(values)
+        errors = validate_form(values, self.patch)
+        patch_mode = is_patch_mode(values)
         for key, label in self.tip_labels.items():
             if key in errors:
                 label.configure(text=capitalize(errors[key]), style=TIP_ERROR_STYLE)
+            elif key == "patch_csv" and patch_mode and self.patch is not None:
+                label.configure(text=patch_tip(self.patch), style=TIP_OK_STYLE)
+            elif patch_mode and key in LAYOUT_KEYS:
+                label.configure(text=FROM_PATCH_TIP, style=TIP_STYLE)
             else:
                 label.configure(text=field_tip(key, values), style=TIP_STYLE)
         if "output_dir" in errors:
@@ -348,7 +465,7 @@ class FormPanel(ttk.Frame):
         else:
             self.folder_error.grid_remove()
         self.output_name_var.set(output_file_name(values) or "-")
-        self.summary_var.set(summary_line(values))
+        self.summary_var.set(summary_line(values, self.patch))
         return errors
 
     def set_locked(self, locked: bool) -> None:
@@ -362,8 +479,13 @@ class FormPanel(ttk.Frame):
             *self._radios,
             *self._compression_radios,
             self._browse_button,
+            *self._patch_buttons,
         ):
             widget.configure(state=state, cursor="" if locked else POINTER)
         self._loop_blend_check.configure(state="disabled")
+        self.entries["patch_csv"].configure(
+            state="disabled" if locked else "readonly"
+        )
         if not locked:
             self._apply_fps_custom_state()
+        self._apply_mapping_mode()

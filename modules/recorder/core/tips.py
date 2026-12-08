@@ -26,6 +26,7 @@ FIELD_TIPS: dict[str, str] = {
     "ip": "0.0.0.0 = all network cards",
     "port": "Art-Net uses 6454",
     "skip_frames": "Frames dropped at the start",
+    "patch_csv": "Optional: the lighting patch fills the mapping",
 }
 
 

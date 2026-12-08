@@ -1,8 +1,10 @@
-"""Tests for recorder.ui.form (R07; tip column per R16)."""
+"""Tests for recorder.ui.form (R07; tip column per R16, patch row per R28)."""
 
 import gc
+import tempfile
 import tkinter as tk
 import unittest
+from pathlib import Path
 from tkinter import ttk
 
 from recorder.core.fields import DEFAULTS
@@ -12,9 +14,15 @@ from recorder.ui.form import (
     POINTER,
     SUMMARY_WRAP,
     TIP_ERROR_STYLE,
+    TIP_OK_STYLE,
     TIP_STYLE,
     capitalize,
 )
+
+OK = b"CHIP_ID,X,Y,Z,U,C\n1,0,0,0,1,1\n2,0,0,0,1,5\n3,0,0,0,2,1\n"
+SAME = b"CHIP_ID,X,Y,Z,U,C\n1,0,0,0,1,1\n2,0,0,0,2,1\n"
+BAD = b"CHIP_ID,X,Y,Z,U,C\n2,0,0,0,1,1\n"
+MAP: tuple[str, ...] = ("chips", "start_universe", "start_channel", "chips_per_universe")
 
 
 def good() -> dict[str, str]:
@@ -212,8 +220,8 @@ class TestFormPanel(unittest.TestCase):
         labels.sort(key=lambda w: int(str(w.grid_info()["row"])))
         self.assertEqual(
             [str(w.cget("text")) for w in labels],
-            ["Chips Tag", "Chips Count", "Start Universe", "Start Channel",
-             "Chips Per Universe"],
+            ["Patch CSV", "Chips Tag", "Chips Count", "Start Universe",
+             "Start Channel", "Chips Per Universe"],
         )
 
     def test_server_slot(self) -> None:
@@ -279,6 +287,103 @@ class TestFormPanel(unittest.TestCase):
         self.form.set_locked(False)
         for widget in widgets:
             self.assertEqual(str(widget.cget("cursor")), POINTER)
+
+
+class TestPatchRow(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "p.csv"
+        self.path.write_bytes(OK)
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.patches: list = []
+        self.form = FormPanel(self.root, good(), None, self.patches.append)
+        self.form.pack()
+
+    def tearDown(self) -> None:
+        self.root.destroy()
+        del self.root
+        gc.collect()  # free Tk variables in the main thread (worker threads must never do it)
+        self.tmp.cleanup()
+
+    def test_manual(self) -> None:
+        tip = self.form.tip_labels["patch_csv"]
+        self.assertEqual(str(tip.cget("text")), FIELD_TIPS["patch_csv"])
+        self.assertEqual(str(tip.cget("style")), TIP_STYLE)
+        self.assertEqual(str(self.form.entries["patch_csv"].cget("state")), "readonly")
+        self.assertIsNone(self.form.patch)
+        self.assertEqual([str(b.cget("text")) for b in self.form._patch_buttons],
+                         ["Browse...", "Unlink"])
+
+    def test_loaded(self) -> None:
+        self.form.vars["patch_csv"].set(str(self.path))
+        self.assertEqual(self.form.patch.layout.chips, 3)
+        tip = self.form.tip_labels["patch_csv"]
+        self.assertEqual(str(tip.cget("text")),
+                         "3 chips, 2 universes (U1-U2), 1-2 chips/universe")
+        self.assertEqual(str(tip.cget("style")), TIP_OK_STYLE)
+        self.assertEqual([self.form.entries[k].get() for k in MAP],
+                         ["3", "1", "1", "from CSV"])
+        for key in MAP:
+            with self.subTest(key=key):
+                self.assertEqual(str(self.form.entries[key].cget("state")), "disabled")
+                self.assertEqual(str(self.form.tip_labels[key].cget("text")),
+                                 "From the patch CSV")
+        self.assertEqual(self.form.summary_var.get(),
+                         "1-2 chips/universe | 2 universes | stride 12 | 600 frames | 1 slices")
+        self.assertEqual(self.form.get_values()["chips"], "104")
+        self.assertEqual(self.patches, [self.form.patch])
+
+    def test_errors(self) -> None:
+        self.path.write_bytes(BAD)
+        self.form.vars["patch_csv"].set(str(self.path))
+        tip = self.form.tip_labels["patch_csv"]
+        self.assertEqual(str(tip.cget("text")), "Row 2: CHIP_ID 2, expected 1")
+        self.assertEqual(str(tip.cget("style")), TIP_ERROR_STYLE)
+        self.assertEqual([self.form.entries[k].get() for k in MAP],
+                         ["from CSV"] * 4)
+        self.assertEqual(self.form.summary_var.get(), "Check the highlighted fields")
+
+    def test_unlink(self) -> None:
+        self.form.vars["patch_csv"].set(str(self.path))
+        self.form._unlink_patch()
+        self.assertIsNone(self.form.patch)
+        self.assertEqual(self.form.entries["chips"].get(), "104")
+        self.assertEqual(str(self.form.entries["chips"].cget("state")), "normal")
+        self.assertIsNone(self.patches[-1])
+
+    def test_reload(self) -> None:
+        self.form.vars["patch_csv"].set(str(self.path))
+        self.assertFalse(self.form.reload_patch())
+        self.path.write_bytes(SAME)
+        self.assertTrue(self.form.reload_patch())
+        self.assertEqual(self.form.patch.layout.chips, 2)
+        self.assertEqual(self.form.entries["chips"].get(), "2")
+        self.assertEqual(len(self.patches), 1)
+        self.form.vars["patch_csv"].set("")
+        self.assertFalse(self.form.reload_patch())
+
+    def test_lock(self) -> None:
+        self.form.vars["patch_csv"].set(str(self.path))
+        self.form.set_locked(True)
+        self.assertEqual(str(self.form.entries["patch_csv"].cget("state")), "disabled")
+        for button in self.form._patch_buttons:
+            self.assertEqual(str(button.cget("state")), "disabled")
+            self.assertEqual(str(button.cget("cursor")), "")
+        self.form.set_locked(False)
+        self.assertEqual(str(self.form.entries["patch_csv"].cget("state")), "readonly")
+        self.assertEqual(str(self.form.entries["chips"].cget("state")), "disabled")
+        for button in self.form._patch_buttons:
+            self.assertEqual(str(button.cget("state")), "normal")
+            self.assertEqual(str(button.cget("cursor")), POINTER)
+
+    def test_from_settings(self) -> None:
+        values = good()
+        values["patch_csv"] = str(self.path)
+        calls: list = []
+        form = FormPanel(self.root, values, None, calls.append)
+        self.assertEqual(form.patch.layout.chips, 3)
+        self.assertEqual(calls, [])
 
 
 class TestCapitalize(unittest.TestCase):

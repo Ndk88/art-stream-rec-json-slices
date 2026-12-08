@@ -9,9 +9,10 @@ from datetime import datetime
 from recorder.core.assembler import UniverseStatus
 from recorder.core.worker import WorkerStatus
 from recorder.ui.progress_bar import OUTCOME_FAILED, OUTCOME_SAVED, bar_view
-from recorder.ui.status_view import (MAX_LOG_LINES, StatusView, WARNING_COLOR,
-                                     ignored_text, log_kind, log_stamp, saved_name,
-                                     status_line, universe_label, universe_row)
+from recorder.ui.status_view import (LOG_COLORS, MAX_LOG_LINES, StatusView,
+                                     WARNING_COLOR, ignored_text, log_kind,
+                                     log_stamp, saved_name, status_line,
+                                     universe_label, universe_row)
 
 
 def status(frames: int = 120, target: int = 600, universes: tuple = ()) -> WorkerStatus:
@@ -175,6 +176,13 @@ class TestStatusView(unittest.TestCase):
         self.assertEqual(self.view.log_text.tag_names("1.20"), ("success",))
         self.assertEqual(self.view.log_text.tag_names("2.20"), ("error",))
         self.assertEqual(self.view.log_text.tag_names("3.16"), ())
+
+    def test_warning_kind(self) -> None:
+        self.assertEqual(log_kind("warning: patch: x"), "warning")
+        self.assertEqual(LOG_COLORS["warning"], WARNING_COLOR)
+        self.assertEqual(WARNING_COLOR, "#e65100")
+        self.view.log("warning: a")
+        self.assertEqual(self.view.log_text.tag_names("1.14"), ("warning",))
 
     def test_ignored_line(self) -> None:
         self.view.show(WorkerStatus("listening", 0, 0, 60, {}, (), 5, 0, (7,)))
