@@ -4,6 +4,7 @@ import unittest
 
 from common.format import (
     DEBUG_KEYS,
+    MAP_SRC_MANUAL,
     META_KEYS,
     Layout,
     PartInfo,
@@ -14,6 +15,7 @@ from common.format import (
     decode_part,
     dumps_compact,
     encode_part,
+    layout_from_struct,
     make_layout,
     max_chips_per_universe,
     part_file_name,
@@ -32,7 +34,7 @@ class TestFormat(unittest.TestCase):
 
     def test_make_layout_slices(self) -> None:
         layout = make_layout(300, 0, 1, 0)
-        self.assertEqual(layout.chips_per_universe, 128)
+        self.assertEqual(layout.chips, 300)
         self.assertEqual(layout.universes, 3)
         self.assertEqual(layout.stride, 1200)
         self.assertEqual(
@@ -72,6 +74,54 @@ class TestFormat(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     make_layout(*args)
         self.assertIsInstance(make_layout(256, 32766, 1, 0), Layout)
+
+    def test_layout_from_struct(self) -> None:
+        layout = layout_from_struct([(1, 1, 101), (2, 1, 82), (5, 9, 3)], "p.csv", "ab")
+        self.assertEqual(
+            layout.universe_slices(),
+            [
+                UniverseSlice(1, 0, 101, 0),
+                UniverseSlice(2, 101, 82, 0),
+                UniverseSlice(5, 183, 3, 8),
+            ],
+        )
+        self.assertEqual(layout.chips, 186)
+        self.assertEqual(layout.universes, 3)
+        self.assertEqual(layout.stride, 744)
+        self.assertEqual(layout.source, "p.csv")
+        self.assertEqual(layout.source_sha, "ab")
+        manual = layout_from_struct([(0, 1, 128)])
+        self.assertEqual(manual.source, MAP_SRC_MANUAL)
+        self.assertEqual(manual.source_sha, MAP_SRC_MANUAL)
+
+    def test_layout_from_struct_errors(self) -> None:
+        bad = [
+            [],
+            [(-1, 1, 1)],
+            [(32768, 1, 1)],
+            [(1, 1, 1), (1, 1, 1)],
+            [(2, 1, 1), (1, 1, 1)],
+            [(0, 0, 1)],
+            [(0, 510, 1)],
+            [(0, 1, 0)],
+            [(0, 1, 129)],
+            [(0, 2, 128)],
+        ]
+        for struct in bad:
+            with self.subTest(struct=struct):
+                with self.assertRaises(ValueError):
+                    layout_from_struct(struct)
+        self.assertIsInstance(layout_from_struct([(0, 509, 1)]), Layout)
+        self.assertIsInstance(layout_from_struct([(32767, 1, 128)]), Layout)
+
+    def test_make_layout_is_manual(self) -> None:
+        layout = make_layout(300, 0, 1, 0)
+        self.assertEqual(layout.source, MAP_SRC_MANUAL)
+        self.assertEqual(layout.source_sha, MAP_SRC_MANUAL)
+        self.assertEqual(
+            layout,
+            layout_from_struct([(0, 1, 128), (1, 1, 128), (2, 1, 44)]),
+        )
 
     def test_part_file_name(self) -> None:
         self.assertEqual(part_file_name(0), "seq_slice_0000.json")
@@ -144,6 +194,43 @@ class TestFormat(unittest.TestCase):
             build_meta(
                 info, layout, 60, [], "id", "2026-11-30T14:32:10+03:00", "0.1.0"
             )
+
+    def test_build_meta_map(self) -> None:
+        info = ShowInfo(
+            "Crystal Links Model 1", "crystal_links_model_1_chip", "Random Loop", 2
+        )
+        layout = layout_from_struct([(1, 1, 101), (2, 1, 82)], "p.csv", "f" * 64)
+        meta = build_meta(
+            info, layout, 60, plan_parts(10, 10),
+            "3f2a1b4c-9d0e-4f61-8a2b-0c1d2e3f4a5b",
+            "2026-11-30T14:32:10+03:00", "0.1.0",
+        )
+        self.assertEqual(meta["fr_v"], "2")
+        self.assertEqual(meta["chips_c"], "183")
+        self.assertEqual(meta["seq_f_s"], "732")
+        self.assertEqual(meta["map_c_p_c"], "4")
+        self.assertEqual(meta["map_u_c"], "2")
+        self.assertEqual(meta["map_src"], "p.csv")
+        self.assertEqual(meta["map_src_sha"], "f" * 64)
+        self.assertEqual(
+            meta["map_struct"],
+            [
+                {"u": "1", "c": "1", "n": "101", "f": "0"},
+                {"u": "2", "c": "1", "n": "82", "f": "101"},
+            ],
+        )
+        manual = build_meta(
+            info, make_layout(300, 0, 1, 0), 60, plan_parts(10, 10),
+            "3f2a1b4c-9d0e-4f61-8a2b-0c1d2e3f4a5b",
+            "2026-11-30T14:32:10+03:00", "0.1.0",
+        )
+        self.assertEqual(manual["map_src"], MAP_SRC_MANUAL)
+        self.assertEqual(manual["map_src_sha"], MAP_SRC_MANUAL)
+        self.assertEqual(
+            manual["map_struct"][2], {"u": "2", "c": "1", "n": "44", "f": "256"}
+        )
+        for key in ("map_s_u", "map_s_c", "map_c_p_u"):
+            self.assertNotIn(key, meta)
 
     def test_build_debug(self) -> None:
         debug = build_debug({"missing_frames": 7, "lost_packets": 2}, "notes")

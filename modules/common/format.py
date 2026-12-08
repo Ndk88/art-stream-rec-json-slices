@@ -1,4 +1,4 @@
-"""JSON v1 show format: constants, layout, meta/debug builders, part encoding, names.
+"""JSON show format (version 2): constants, layout, meta/debug builders, part encoding, names.
 
 Pure logic only: no files, no sockets, no printing.
 """
@@ -13,7 +13,8 @@ from common.protocol import CHANNELS_PER_CHIP, MAX_DMX_LENGTH
 # --- constants -------------------------------------------------------------
 
 FORMAT_NAME: str = "json"
-FORMAT_VERSION: str = "1"
+FORMAT_VERSION: str = "2"
+MAP_SRC_MANUAL: str = "manual"  # map_src / map_src_sha of a layout without a patch CSV
 MAX_FPS: int = 60
 MAX_PORT_ADDRESS: int = 32767
 META_FILE: str = "meta.json"
@@ -26,7 +27,7 @@ MAX_SHOW_NAME_LENGTH: int = 100  # whole base name: 40 + "_" + 40 + "_v9999" = 8
 META_KEYS: tuple[str, ...] = (
     "fl_f", "fr_v", "rec_at", "rec_v", "inst_n", "chips_t", "chips_c",
     "seq_n", "seq_id", "seq_v", "seq_d", "seq_fps", "seq_f", "seq_f_s",
-    "map_s_u", "map_s_c", "map_c_p_c", "map_c_p_u", "map_u_c", "parts",
+    "map_c_p_c", "map_u_c", "map_src", "map_src_sha", "map_struct", "parts",
 )
 
 DEBUG_KEYS: tuple[str, ...] = (
@@ -56,17 +57,21 @@ class UniverseSlice:
 
 @dataclass(frozen=True, slots=True)
 class Layout:
-    """How chips are packed into Art-Net universes (always resolved, never 0)."""
+    """How chips are packed into Art-Net universes: one slice per universe."""
 
-    chips: int
-    start_universe: int
-    start_channel: int
-    chips_per_universe: int
+    slices: tuple[UniverseSlice, ...]
+    source: str = MAP_SRC_MANUAL  # -> meta.map_src (patch CSV file name or "manual")
+    source_sha: str = MAP_SRC_MANUAL  # -> meta.map_src_sha (sha256 hex or "manual")
+
+    @property
+    def chips(self) -> int:
+        """Total chip count: sum of slice.chip_count."""
+        return sum(s.chip_count for s in self.slices)
 
     @property
     def universes(self) -> int:
-        """Number of universes needed: ceil(chips / chips_per_universe)."""
-        return -(-self.chips // self.chips_per_universe)
+        """Number of universes: one per slice."""
+        return len(self.slices)
 
     @property
     def stride(self) -> int:
@@ -75,19 +80,7 @@ class Layout:
 
     def universe_slices(self) -> list[UniverseSlice]:
         """One slice per universe, in ascending port-address order."""
-        slices: list[UniverseSlice] = []
-        for k in range(self.universes):
-            first = k * self.chips_per_universe
-            count = min(self.chips, (k + 1) * self.chips_per_universe) - first
-            slices.append(
-                UniverseSlice(
-                    port_address=self.start_universe + k,
-                    first_chip=first,
-                    chip_count=count,
-                    dmx_offset=self.start_channel - 1,
-                )
-            )
-        return slices
+        return list(self.slices)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,10 +129,49 @@ def make_layout(
         chips_per_universe = max_chips_per_universe(start_channel)
     if not 1 <= chips_per_universe <= max_chips_per_universe(start_channel):
         raise ValueError("chips_per_universe out of range")
-    layout = Layout(chips, start_universe, start_channel, chips_per_universe)
-    if start_universe + layout.universes - 1 > MAX_PORT_ADDRESS:
+    universes = -(-chips // chips_per_universe)
+    if start_universe + universes - 1 > MAX_PORT_ADDRESS:
         raise ValueError("layout exceeds port-address 32767")
-    return layout
+    struct = [
+        (
+            start_universe + k,
+            start_channel,
+            min(chips, (k + 1) * chips_per_universe) - k * chips_per_universe,
+        )
+        for k in range(universes)
+    ]
+    return layout_from_struct(struct)
+
+
+def layout_from_struct(
+    struct: Sequence[tuple[int, int, int]],
+    source: str = MAP_SRC_MANUAL,
+    source_sha: str = MAP_SRC_MANUAL,
+) -> Layout:
+    """Build a Layout from (universe, start_channel, chip_count) triples, in order.
+
+    Raises ValueError when the struct is empty or a triple is out of range
+    (universe not in 0..32767, universes not strictly ascending, start_channel
+    not in 1..509, chip count out of range for the start channel).
+    """
+    if not struct:
+        raise ValueError("struct must not be empty")
+    slices: list[UniverseSlice] = []
+    first = 0
+    previous = -1
+    for universe, start_channel, count in struct:
+        if not 0 <= universe <= MAX_PORT_ADDRESS:
+            raise ValueError("universe must be in 0..32767")
+        if universe <= previous:
+            raise ValueError("universes must go up")
+        if not 1 <= start_channel <= 509:
+            raise ValueError("start_channel must be in 1..509")
+        if not 1 <= count <= max_chips_per_universe(start_channel):
+            raise ValueError("chip count out of range")
+        slices.append(UniverseSlice(universe, first, count, start_channel - 1))
+        first += count
+        previous = universe
+    return Layout(tuple(slices), source, source_sha)
 
 
 def part_file_name(index: int) -> str:
@@ -202,11 +234,15 @@ def build_meta(
         "seq_fps": str(fps),
         "seq_f": str(total),
         "seq_f_s": str(layout.stride),
-        "map_s_u": str(layout.start_universe),
-        "map_s_c": str(layout.start_channel),
         "map_c_p_c": str(CHANNELS_PER_CHIP),
-        "map_c_p_u": str(layout.chips_per_universe),
         "map_u_c": str(layout.universes),
+        "map_src": layout.source,
+        "map_src_sha": layout.source_sha,
+        "map_struct": [
+            {"u": str(s.port_address), "c": str(s.dmx_offset + 1),
+             "n": str(s.chip_count), "f": str(s.first_chip)}
+            for s in layout.slices
+        ],
         "parts": [
             {"file": p.file, "first_f": str(p.first_f), "frames": str(p.frames)}
             for p in parts
