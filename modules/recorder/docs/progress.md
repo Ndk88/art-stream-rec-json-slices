@@ -30,6 +30,7 @@
 | R26  | core/patch_csv.py + tests                | done   |
 | R27  | core: patch mode in fields.py, LZMA default, 0.1.2 | done   |
 | R28  | form: patch CSV row, log warning colour      | done   |
+| R29  | app: patch log, re-read at Start server      | done   |
 
 ## Notes
 
@@ -69,3 +70,4 @@
 2026-12-08: R26 done — new core/patch_csv.py per ARCHITECTURE 15.1 (PatchResult, parse_patch 6 steps never raising, read_patch, patch_summary/patch_tip/patch_log_lines), 13 new unittest tests all pass; other recorder tests (test_fields/test_form/test_app) still fail on the removed Layout.chips_per_universe until R27, as expected.
 2026-12-08: R27 done — fields.py per ARCHITECTURE 15.2 (patch_csv DEFAULTS key, is_patch_mode, _layout, per_universe_text; validate_form/parse_form/summary_line take an optional patch, patch mode skips LAYOUT_KEYS checks), writer.py DEFAULT_COMPRESSION "lzma", worker.py RECORDER_VERSION 0.1.2, 5 new + 6 updated unittest tests, full recorder suite of 172 tests all pass in ~8.6 s, 3 runs in a row; fields.py is 306 lines (allowed by the task, target was about 285).
 2026-12-08: R28 done — form.py per ARCHITECTURE 15.3 (Patch CSV row with readonly entry + Browse.../Unlink, mapping entries show the CSV values disabled in patch mode, load/reload/unlink patch, on_patch callback), status_view.py warning log colour, tips.py patch_csv tip, 8 new + 2 updated unittest tests, full recorder suite of 180 tests all pass in ~9.4 s, 3 runs in a row; form.py is 491 lines (target was about 475).
+2026-12-08: R29 done — app.py per ARCHITECTURE 15.4 (logs the loaded patch via _log_patch/patch_log_lines, logs unlink, re-reads the CSV at Start server and passes the patch to validate_form/parse_form), 5 new unittest tests (PatchAppTests), full recorder suite of 185 tests all pass in ~9.7 s, 3 runs in a row.

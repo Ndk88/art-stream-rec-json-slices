@@ -12,6 +12,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from recorder.core.fields import parse_form, validate_form
+from recorder.core.patch_csv import PatchResult, patch_log_lines
 from recorder.core.settings import load_settings, save_settings
 from recorder.core.worker import (
     RECORDER_VERSION,
@@ -73,6 +74,9 @@ class RecorderApp:
         self._last_state = "stopped"
         self.status_view = StatusView(right)
         self.status_view.pack(fill="both", expand=True)
+        self.form.on_patch = self._log_patch
+        if self.form.patch is not None:  # the CSV from settings.json was loaded before the log existed
+            self._log_patch(self.form.patch)
         root.columnconfigure(1, weight=1)
         root.rowconfigure(0, weight=1)
         root.title(TITLE)
@@ -95,11 +99,14 @@ class RecorderApp:
         folder is unusable, or the port cannot be bound; the form stays
         unlocked then.
         """
+        if self.form.reload_patch():
+            self.status_view.log("patch CSV changed on disk, reloaded")
+            self._log_patch(self.form.patch)
         values = self.form.get_values()
         if self.form.refresh():
             self.status_view.log("fix the highlighted fields first")
             return False
-        config = parse_form(values)
+        config = parse_form(values, self.form.patch)
         self._save(values)
         try:
             prepare_output_dir(config.output_dir)
@@ -147,6 +154,14 @@ class RecorderApp:
 
     # --- internals -----------------------------------------------------------
 
+    def _log_patch(self, patch: PatchResult | None) -> None:
+        """Log the loaded patch (summary, universes, warnings or errors) or an unlink."""
+        if patch is None:
+            self.status_view.log("patch CSV unlinked: manual mapping")
+            return
+        for line in patch_log_lines(patch):
+            self.status_view.log(line)
+
     def _save(self, values: dict[str, str]) -> None:
         """Save settings; an OSError only goes to the log."""
         try:
@@ -178,7 +193,7 @@ class RecorderApp:
     def _update_buttons(self, state: str | None = None) -> None:
         """Paint both buttons for the current worker state and log state changes."""
         if self.worker is None:
-            kind = READY if not validate_form(self.form.get_values()) else LOCKED
+            kind = READY if not validate_form(self.form.get_values(), self.form.patch) else LOCKED
             self._paint(self.server_button, SERVER_START_TEXT, kind)
             self._paint(self.record_button, RECORD_START_TEXT, LOCKED)
             self._log_state("stopped")

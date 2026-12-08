@@ -12,6 +12,7 @@ from pathlib import Path
 
 from recorder.core.fields import DEFAULTS
 from recorder.core.settings import SETTINGS_FILE
+from recorder.tests.test_form import BAD, OK, SAME
 from recorder.tests.test_worker import Sender
 from recorder.ui.app import (
     BUTTON_COLORS,
@@ -242,6 +243,82 @@ class AppTests(unittest.TestCase):
         self.assertEqual(str(self.app.record_button.cget("cursor")), "")
         self.app.form.vars["sequence_name"].set("")
         self.assertEqual(str(self.app.server_button.cget("cursor")), "")
+
+
+class PatchAppTests(unittest.TestCase):
+    """App tests with a patch CSV linked in the settings (R29)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.settings = self.dir / SETTINGS_FILE
+        self.out = self.dir / "out"
+        self.port = free_port()
+        values = dict(DEFAULTS)
+        values.update({"installation_name": "App Test", "sequence_name": "Run", "chips": "256",
+                       "fps": "30", "duration_s": "1", "part_seconds": "1", "ip": "127.0.0.1",
+                       "port": str(self.port), "output_dir": str(self.out)})
+        self.patch_csv = self.dir / "p.csv"
+        self.patch_csv.write_bytes(OK)
+        values["patch_csv"] = str(self.patch_csv)
+        self.settings.write_text(json.dumps(values), encoding="utf-8")
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.app = RecorderApp(self.root, self.settings)
+
+    def tearDown(self) -> None:
+        if self.app.worker is not None:
+            self.app.worker.stop()
+        try:
+            self.root.after_cancel(self.app._poll_id)
+            self.root.destroy()
+        except tk.TclError:
+            pass
+        del self.app, self.root
+        gc.collect()
+        self._tmp.cleanup()
+
+    def log(self) -> list[str]:
+        """All lines of the app log."""
+        return self.app.status_view.messages()
+
+    def test_patch_logged_at_start(self) -> None:
+        self.assertEqual(
+            self.log()[:3],
+            [
+                "patch p.csv: 3 chips, 2 universes (U1-U2), 1-2 chips/universe",
+                "patch: U1: 2 chips, C1-C8",
+                "patch: U2: 1 chips, C1-C4",
+            ],
+        )
+        self.assertEqual(self.app.server_button.kind, READY)
+
+    def test_unlink_logged(self) -> None:
+        self.app.form._unlink_patch()
+        self.assertEqual(self.log()[-1], "patch CSV unlinked: manual mapping")
+
+    def test_unchanged_on_start(self) -> None:
+        self.assertTrue(self.app.start_server())
+        self.assertNotIn("patch CSV changed on disk, reloaded", self.log())
+
+    def test_changed_on_start(self) -> None:
+        self.patch_csv.write_bytes(SAME)
+        self.assertTrue(self.app.start_server())
+        lines = self.log()
+        index = lines.index("patch CSV changed on disk, reloaded")
+        self.assertEqual(
+            lines[index + 1], "patch p.csv: 2 chips, 2 universes (U1-U2), 1 chips/universe"
+        )
+        self.assertEqual(self.app.worker.config.layout.chips, 2)
+        self.assertEqual(self.app.worker.config.layout.source, "p.csv")
+
+    def test_bad_on_start(self) -> None:
+        self.patch_csv.write_bytes(BAD)
+        self.assertFalse(self.app.start_server())
+        self.assertIn("error: patch: row 2: CHIP_ID 2, expected 1", self.log())
+        self.assertEqual(self.log()[-1], "fix the highlighted fields first")
+        self.app._update_buttons()
+        self.assertEqual(self.app.server_button.kind, LOCKED)
 
 
 if __name__ == "__main__":
