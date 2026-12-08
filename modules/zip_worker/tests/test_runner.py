@@ -26,7 +26,7 @@ from zip_worker.unpacker.runner import (
 )
 
 
-def make_show_zip(path: Path, value: int = 1, fr_v: str = "1") -> Path:
+def make_show_zip(path: Path, value: int = 1, fr_v: str = "2") -> Path:
     """Valid show zip: 2 chips (stride 8), 5 frames at 10 fps, parts of 3 + 2 frames."""
     parts = plan_parts(5, 3)
     meta = build_meta(ShowInfo("I", "t", "S", 1), make_layout(2, 0, 1, 0), 10, parts,
@@ -111,13 +111,13 @@ class RunnerTest(unittest.TestCase):
         )
 
     def test_bad_content(self) -> None:
-        """A zip with fr_v != '1' is rejected; shows/ is untouched."""
-        make_show_zip(self.paths.incoming / "show_b.zip", fr_v="2")
+        """A zip with fr_v != '2' is rejected; shows/ is untouched."""
+        make_show_zip(self.paths.incoming / "show_b.zip", fr_v="1")
         self.runner.poll_once()
         self.assertEqual(self.runner.poll_once(), 1)
         self.assertEqual(
             (self.paths.rejected / "show_b.zip.error.txt").read_text("utf-8"),
-            "meta: fr_v must be '1'\n",
+            "meta: fr_v must be '2'\n",
         )
         self.assertFalse((self.paths.shows / "show_b").exists())
         self.assertEqual(list(self.paths.work.iterdir()), [])

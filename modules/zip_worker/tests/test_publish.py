@@ -75,8 +75,8 @@ class PublishTest(unittest.TestCase):
         check("bad utf-8", b"\xff\xfe{}", [f"{META_FILE}: not valid JSON"])
         check(
             "bad fr_v",
-            original.replace(b'"fr_v":"1"', b'"fr_v":"2"'),
-            ["meta: fr_v must be '1'"],
+            original.replace(b'"fr_v":"2"', b'"fr_v":"1"'),
+            ["meta: fr_v must be '2'"],
         )
 
     def test_validate_extracted_missing_part(self) -> None:
