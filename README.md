@@ -1,4 +1,4 @@
-# Art-Stream Recorder 0.1.1
+# Art-Stream Recorder 0.1.2
 
 Records light shows sent over **Art-Net** (TouchDesigner, Madrix and other DMX software)
 into a compact **JSON** format for playback in **Unreal Engine** light installations.
@@ -22,6 +22,8 @@ TouchDesigner / Madrix ──Art-Net (UDP 6454)──► Recorder ──► Show
 - Pure Python, **standard library only**: nothing to install except Python itself.
 - Chips with 4 channels: **R, G, B, W**, values 0..255.
 - Up to **60 fps**, any number of universes.
+- The universe layout comes from the lighting engineer's **patch CSV** (any number of chips
+  per universe), or from four fields filled in by hand.
 - Windows 11 is the main platform; the code also runs on Linux and macOS.
 
 ---
@@ -31,7 +33,7 @@ TouchDesigner / Madrix ──Art-Net (UDP 6454)──► Recorder ──► Show
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Recorder](#recorder)
-- [Output format (JSON v1)](#output-format-json-v1)
+- [Output format (JSON v2)](#output-format-json-v2)
 - [Unpacker](#unpacker)
 - [Test sender](#test-sender)
 - [Repository layout](#repository-layout)
@@ -54,7 +56,7 @@ All commands run from the repository root.
 python modules\recorder\run_recorder.py
 ```
 
-1. Fill in the show name, the chips count and the output folder.
+1. Link the patch CSV (**Browse...** in *Input Mapping*) or fill in the mapping by hand, then the show name and the output folder.
 2. Press **Start server**: the table shows every universe that arrives.
 3. Start the animation in TouchDesigner (60 fps, Art-Net, Rate 60 in DMX Out).
 4. Press **Start record**. The recording stops by itself after *Sequence Duration*, or press
@@ -100,11 +102,16 @@ The last values are kept in `modules/recorder/settings.json`.
 
 | Field | Meaning |
 |---|---|
+| Patch CSV | the lighting patch of the installation (**Browse...** / **Unlink**); see [Patch CSV](#patch-csv) |
 | Chips Tag | tag of the chip actors in UE |
 | Chips Count | total chips of the installation |
 | Start Universe | first universe of the installation; the tip shows it as `0.0.1 (U1)` |
 | Start Channel | first DMX channel of the first chip, the same in every universe (1..509) |
 | Chips Per Universe | **0 = auto**: as many as fit (128 with Start Channel 1) |
+
+With a patch CSV linked, the last four fields are grey and show the values from the CSV
+(*Chips Per Universe* says "from CSV", because it can differ from universe to universe).
+Without a CSV they work by hand ("manual" mapping); **Unlink** brings the manual values back.
 
 **Network**
 
@@ -124,9 +131,9 @@ Recording the same name again **replaces** the old file; a new version number gi
 
 | Method | Notes |
 |---|---|
-| deflate9 | default; opens everywhere, including Windows Explorer |
+| LZMA | **default**; by far the smallest on real recordings and fast; Windows Explorer may not open it, 7-Zip and the unpacker do |
+| deflate9 | opens everywhere, including Windows Explorer |
 | bzip2 | smaller than deflate9, slowest to pack |
-| LZMA | by far the smallest on real recordings; Windows Explorer may not open it, 7-Zip and the unpacker do |
 
 After saving, the log shows one line to compare the methods, for example
 `compression: LZMA, 40.24 MB -> 0.21 MB (195.3x), 7.8 s` (unpacked size, zip size, ratio,
@@ -142,8 +149,43 @@ forms: `0.0.1 (U1)` means N.S.U `0.0.1`, plain number 1. After `0.0.15 (U15)` co
 `0.1.0 (U16)`. Designers can think in plain numbers, the `N.S.U` part matches what DMX
 software shows.
 
-The chips are laid out from *Start Universe* upwards: 4 channels per chip, *Chips Per
-Universe* chips in every universe, the last universe holds the rest.
+With a patch CSV every universe holds exactly the chips the CSV gives it. In manual mode the
+chips are laid out from *Start Universe* upwards: 4 channels per chip, *Chips Per Universe*
+chips in every universe, the last universe holds the rest.
+
+### Patch CSV
+
+![Recorder with a linked patch CSV: 20 universes with 55-118 chips each, server listening](docs/images/recorder-patch-csv.png)
+
+The patch CSV of the lighting engineer is the master file of an installation: UE is built
+from it, and the recorder takes the universe layout from it. Rules (agreed with the lighting
+engineer):
+
+```
+CHIP_ID,X,Y,Z,U,C,anything else...
+1,102,64,0,1,1,RGBW
+2,102,64,0,1,5,RGBW
+...
+```
+
+- The first six columns are exactly **`CHIP_ID, X, Y, Z, U, C`** in this order. More columns
+  may follow; they are ignored (the log lists them in orange).
+- `CHIP_ID`: chip number 1, 2, 3, ... in row order. Chip 1 is the first R, G, B, W of a frame.
+- `U`: universe, the plain number (`1` = `0.0.1 (U1)`).
+- `C`: start channel of the chip in its universe. 4 channels per chip, so inside a universe
+  C grows by 4 (1, 5, 9, ...). A new universe may start at any channel.
+- `X, Y, Z` are for UE only; the recorder does not read their values.
+- Only `.csv`, UTF-8, separated by `,` or `;` (Excel with Russian settings saves `;`).
+- Universes that are skipped (for example U71 in a U1..U243 installation) are allowed;
+  the log shows them in orange.
+
+After loading, the tip shows a summary, for example
+`1618 chips, 20 universes (U1-U20), 55-118 chips/universe`, and the log lists every universe
+(`patch: U1: 101 chips, C1-C404`), which helps to compare with the patch in UE. A broken file
+shows the first problem in red with its row number as in Excel, for example
+`Row 82: CHIP_ID 1, expected 81 (+7 more, see log)`; the log lists up to 50 problems and
+**Start server** stays grey. The CSV is read again when **Start server** is pressed; if the
+file changed, the log says `patch CSV changed on disk, reloaded`.
 
 ### Buttons and states
 
@@ -177,11 +219,11 @@ the recording fps, the same frame is written again (as a cheap "hold").
   before recording.
 - **Table**, one row per expected universe: packets, packets per second (should be about
   60), lost packets, time since the last packet, DMX length. Stopping the server clears it.
-- **Log** with time stamps: errors in red, saved files in green.
+- **Log** with time stamps: errors in red, warnings in orange, saved files in green.
 
 ---
 
-## Output format (JSON v1)
+## Output format (JSON v2)
 
 Full specification: [docs/JSON-SPEC.md](docs/JSON-SPEC.md).
 
@@ -196,6 +238,13 @@ Show_Name_v1.zip
 - `meta.json` holds `{"meta": {...}, "debug": {...}}`. All values are strings, for
   example `seq_fps` = `"60"`, `seq_f` (frames) = `"3288"`, `map_u_c` (universes) = `"14"`.
   `meta.parts` lists every slice file with its first frame and frame count.
+- `meta.map_struct` describes the universes, one entry per universe:
+  `{"u": "2", "c": "1", "n": "82", "f": "101"}` = universe 2 (`0.0.2`), first chip at channel 1,
+  82 chips, its first chip is chip 101 of the frame (counted from 0), so its values start at
+  `d[101 * 4]`. `meta.map_src` is the patch CSV file name and `meta.map_src_sha` its SHA-256,
+  or both are `"manual"` for a recording without a CSV.
+- Format version 2 (`fr_v` = `"2"`) since recorder 0.1.2. Version 1 had one
+  "chips per universe" number instead of `map_struct`.
 - A slice file is `{"seq": [frame, frame, ...]}`. A frame is either `{"d": [R, G, B, W, R, G, B, W, ...]}`
   with `chips × 4` integers 0..255, or `{}` = same as the previous frame.
 - The first frame of every slice is always full, so each slice can be loaded on its own.
@@ -242,6 +291,8 @@ How it works:
 - A show with the same name is **replaced as a whole**; `meta.json` is written last, so UE
   never sees a half-written show.
 - Zips packed with deflate, bzip2, LZMA (or stored) are accepted.
+- Only format version 2 is accepted (recorder 0.1.2 and newer); an older zip goes to
+  `rejected/` with `meta: fr_v must be '2'`.
 - Only one unpacker can run on a root folder at a time.
 - Stop it with Ctrl+C.
 
@@ -271,7 +322,7 @@ as it was.
 ```
 docs/JSON-SPEC.md          the file format (source of truth)
 modules/
-  common/                     Art-Net parsing, JSON v1 writing and validation (shared)
+  common/                     Art-Net parsing, JSON writing and validation (shared)
   recorder/                   the recorder: core/ (logic), ui/ (tkinter), run_recorder.py
   zip_worker/                 the unpacker: unpacker/, run_unpacker.py, working_zips_area/
   artnet_sniffer/             Art-Net sniffer and the test sender (tools/send_test.py)
@@ -299,6 +350,14 @@ Execute task modules/<module>/docs/tasks/<ID>.md
 ```
 
 ## Versions
+
+**0.1.2** (2026-12-08)
+- *Patch CSV*: the universe layout is read from the lighting patch (`CHIP_ID, X, Y, Z, U, C`),
+  checked row by row, any number of chips per universe, skipped universes allowed.
+- Output format version 2: `meta.map_struct` (one entry per universe), `map_src`,
+  `map_src_sha`; the unpacker accepts only version 2.
+- LZMA is the default compression method.
+- Log warnings in orange.
 
 **0.1.1** (2026-12-07)
 - Form regrouped: *Sequence (Show)* block with renamed fields, Chips Tag and Chips Count moved
