@@ -1,15 +1,17 @@
-"""JSON v1 validation: meta.json, part files and zip listings (task C02).
+"""JSON v2 validation: meta.json, part files and zip listings (tasks C02, C04).
 
 Every public function returns a list of error messages (empty = valid) and
 never raises on bad input data. The messages are part of the API: other
 modules and the tests compare them exactly.
 """
 
-import math
+import re
 from collections.abc import Sequence
 
 from common.format import (
     DEBUG_KEYS,
+    FORMAT_VERSION,
+    MAP_SRC_MANUAL,
     META_FILE,
     META_KEYS,
     MAX_FPS,
@@ -21,9 +23,10 @@ from common.protocol import CHANNELS_PER_CHIP
 
 MAX_ERRORS: int = 20
 INT_KEYS: tuple[str, ...] = (
-    "chips_c", "seq_v", "seq_fps", "seq_f", "seq_f_s",
-    "map_s_u", "map_s_c", "map_c_p_c", "map_c_p_u", "map_u_c",
+    "chips_c", "seq_v", "seq_fps", "seq_f", "seq_f_s", "map_c_p_c", "map_u_c",
 )
+LIST_KEYS: tuple[str, ...] = ("map_struct", "parts")  # meta keys that are not strings
+SHA256_RE: re.Pattern[str] = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _to_int(text: str) -> int | None:
@@ -55,7 +58,7 @@ def _check_keys(meta: dict[str, object], debug: dict[str, object]) -> list[str]:
     for key in META_KEYS:
         if key not in meta:
             errors.append(f"meta: missing key '{key}'")
-        elif key != "parts" and not isinstance(meta[key], str):
+        elif key not in LIST_KEYS and not isinstance(meta[key], str):
             errors.append(f"meta: '{key}' must be a string")
     for key in DEBUG_KEYS:
         if key not in debug:
@@ -70,8 +73,8 @@ def _check_fixed(meta: dict[str, object]) -> list[str]:
     errors: list[str] = []
     if meta.get("fl_f") != "json":
         errors.append("meta: fl_f must be 'json'")
-    if meta.get("fr_v") != "1":
-        errors.append("meta: fr_v must be '1'")
+    if meta.get("fr_v") != FORMAT_VERSION:
+        errors.append(f"meta: fr_v must be '{FORMAT_VERSION}'")
     for key in INT_KEYS:
         value = meta[key]
         if isinstance(value, str) and _to_int(value) is None:
@@ -97,35 +100,80 @@ def _check_ranges(meta: dict[str, object]) -> list[str]:
     chips, stride = values["chips_c"], values["seq_f_s"]
     if chips is not None and stride is not None and stride != chips * CHANNELS_PER_CHIP:
         errors.append("meta: seq_f_s must equal chips_c * 4")
-    if values["map_s_u"] is not None and not 0 <= values["map_s_u"] <= MAX_PORT_ADDRESS:
-        errors.append("meta: map_s_u must be in 0..32767")
-    if values["map_s_c"] is not None and not 1 <= values["map_s_c"] <= 509:
-        errors.append("meta: map_s_c must be in 1..509")
+    if values["map_u_c"] is not None and values["map_u_c"] < 1:
+        errors.append("meta: map_u_c must be >= 1")
+    errors.extend(_check_map_source(meta))
     return errors
 
 
+def _check_map_source(meta: dict[str, object]) -> list[str]:
+    """Stage 4: map_src / map_src_sha, only the first problem that applies."""
+    src = meta.get("map_src")
+    sha = meta.get("map_src_sha")
+    if not isinstance(src, str) or not isinstance(sha, str):
+        return []
+    if src == "":
+        return ["meta: map_src must not be empty"]
+    if src == MAP_SRC_MANUAL:
+        if sha != MAP_SRC_MANUAL:
+            return ["meta: map_src_sha must be 'manual' when map_src is 'manual'"]
+        return []
+    if SHA256_RE.fullmatch(sha) is None:
+        return ["meta: map_src_sha must be 64 lowercase hex characters"]
+    return []
+
+
 def _check_derived(meta: dict[str, object]) -> list[str]:
-    """Stage 5: universe mapping, seq_d and the parts list (collect all)."""
+    """Stage 5: the map_struct list, seq_d and the parts list (collect all)."""
     errors: list[str] = []
     chips = _to_int(str(meta["chips_c"]))
     fps = _to_int(str(meta["seq_fps"]))
     total = _to_int(str(meta["seq_f"]))
-    c_p_u = _to_int(str(meta["map_c_p_u"]))
     u_c = _to_int(str(meta["map_u_c"]))
-    start_channel = _to_int(str(meta["map_s_c"]))
-    if c_p_u is None or start_channel is None:
-        return errors
-    max_c_p_u = max_chips_per_universe(start_channel)
-    if not 1 <= c_p_u <= max_c_p_u:
-        errors.append(f"meta: map_c_p_u must be in 1..{max_c_p_u}")
-    elif chips is not None and u_c is not None and u_c != math.ceil(chips / c_p_u):
-        errors.append("meta: map_u_c must equal ceil(chips_c / map_c_p_u)")
+    if chips is not None and u_c is not None:
+        errors.extend(_validate_struct(meta.get("map_struct"), chips, u_c))
     if total is None or fps is None or fps < 1:
         return errors
     if meta["seq_d"] != f"{total / fps:.3f}":
         errors.append("meta: seq_d must equal seq_f / seq_fps with 3 decimals")
     errors.extend(_validate_parts(meta.get("parts"), total))
     return errors
+
+
+def _validate_struct(struct: object, chips: int, universes: int) -> list[str]:
+    """Validate meta.map_struct; returns at most one error, the first found."""
+    if not isinstance(struct, list) or not struct:
+        return ["meta: 'map_struct' must be a non-empty list"]
+    expected_first = 0
+    previous = -1
+    for i, entry in enumerate(struct):  # i = 0-based universe index
+        if not (
+            isinstance(entry, dict)
+            and set(entry) == {"u", "c", "n", "f"}
+            and all(isinstance(entry[key], str) for key in ("u", "c", "n", "f"))
+        ):
+            return [f"meta: map_struct {i} must have string keys u, c, n, f"]
+        u = _to_int(entry["u"])
+        if u is None or u > MAX_PORT_ADDRESS:
+            return [f"meta: map_struct {i} u must be in 0..{MAX_PORT_ADDRESS}"]
+        if u <= previous:
+            return [f"meta: map_struct {i} u must be greater than {previous}"]
+        c = _to_int(entry["c"])
+        if c is None or not 1 <= c <= 509:
+            return [f"meta: map_struct {i} c must be in 1..509"]
+        n = _to_int(entry["n"])
+        if n is None or not 1 <= n <= max_chips_per_universe(c):
+            return [f"meta: map_struct {i} n must be in 1..{max_chips_per_universe(c)}"]
+        f = _to_int(entry["f"])
+        if f != expected_first:
+            return [f"meta: map_struct {i} f must be {expected_first}"]
+        expected_first += n
+        previous = u
+    if len(struct) != universes:
+        return [f"meta: map_struct has {len(struct)} universes, map_u_c is {universes}"]
+    if expected_first != chips:
+        return [f"meta: map_struct covers {expected_first} chips, chips_c is {chips}"]
+    return []
 
 
 def _validate_parts(parts: object, total_frames: int) -> list[str]:
