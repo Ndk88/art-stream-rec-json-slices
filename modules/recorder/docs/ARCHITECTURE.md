@@ -6,7 +6,7 @@ Sections marked **(outline)** get their exact API before the matching task is is
 ## 1. Goal
 
 Desktop app (tkinter) that listens to Art-Net, records a light show at a chosen frame rate
-and saves it as one JSON v1 zip (`docs/JSON-V1-SPEC.md`). Standard library only,
+and saves it as one JSON show zip, format version 2 (`docs/JSON-SPEC.md`). Standard library only,
 Python 3.13, Windows 11.
 
 ## 2. File layout
@@ -21,6 +21,7 @@ modules/recorder/
     session.py             R02  frame clock, recording states, skip, duration, counters
     writer.py              R03  parts to disk, meta.json, zip
     fields.py              R04  form field rules: input filters, validation, RecordConfig
+    patch_csv.py           R26  lighting patch CSV -> per-universe Layout, tips, log lines
     tips.py                R15  tip texts next to the inputs, output file name
     settings.py            R05  settings.json load/save
     worker.py              R06  background thread: UDP receive, session, writer, status
@@ -41,7 +42,7 @@ shadow the package on import. `run_recorder.py` puts `modules/` at the front of 
 `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`.
 
 Dependency direction: `common` <- `core.assembler` <- `core.session` <- `core.writer`;
-`common` <- `core.fields` <- `core.settings`; `core.fields` <- `core.tips`; `core.*` <- `core.worker` <- `ui.*` <- `run_recorder.py`.
+`common` <- `core.patch_csv` <- `core.fields` <- `core.settings`; `core.fields` <- `core.tips`; `core.*` <- `core.worker` <- `ui.*` <- `run_recorder.py`.
 
 ## 3. Data flow
 
@@ -1556,3 +1557,244 @@ Import `COMPRESSION_LABELS, COMPRESSION_METHODS` from `recorder.core.writer`.
 - Create the button font BEFORE the buttons (it already is) and the form BEFORE the buttons.
 - Nothing else changes: `_paint`, `_hover`, `_update_buttons`, `set_locked` (the form lock
   does not touch tk.Buttons in the slots).
+
+## 15. Release 0.1.2: patch CSV and per-universe layout (R26 - R29)
+
+Approved by the user on 2026-12-08. Section 15 wins over sections 6 - 14 where they differ.
+Common C03/C04 (format version 2) must be done first: `Layout` is now a tuple of
+`UniverseSlice`s with `source`/`source_sha`, `layout_from_struct` exists, meta.json has
+`map_struct` (`docs/JSON-SPEC.md` 3.3, 6; `modules/common/docs/ARCHITECTURE.md` 5).
+
+Goal: the lighting engineer's patch CSV is the master file of an installation. The user
+links it once in the form; the recorder reads it, checks it and takes the universe layout
+from it (any number of chips per universe). Without a CSV the four manual mapping fields
+work as before ("manual" mapping).
+
+Patch CSV contract (agreed by the user with the lighting engineer):
+- the first six columns are exactly `CHIP_ID, X, Y, Z, U, C`, in this order (header row 1);
+  more columns may follow, they are informational and ignored;
+- `CHIP_ID` = chip number 1, 2, 3, ... in row order (chip 1 = first 4 values of a frame);
+- `U` = universe = Art-Net port-address (`U = 1` is universe 0.0.1, the recorder's "U1");
+- `C` = 1-based start channel of the chip in its universe; 4 channels per chip (RGBW), so
+  inside a universe C grows by exactly 4; a new universe may start at any C;
+- `X, Y, Z` are for UE only: only the header names are checked, never the values;
+- CSV only (no xlsx); UTF-8 (a BOM is fine); delimiter `,` or `;`.
+
+Also in 0.1.2 (user, 2026-12-08): LZMA becomes the default compression method. On a real
+recording it packed 195x against 3.2x for deflate9 and was faster (see 14).
+
+`RECORDER_VERSION = "0.1.2"`.
+
+### 15.1 core/patch_csv.py (NEW, R26)
+
+Pure logic plus one file read (like settings.py): no tkinter, no printing. Messages are part
+of the API: write them exactly (lower case; the form capitalizes the first letter).
+
+```python
+REQUIRED_COLUMNS: tuple[str, ...] = ("CHIP_ID", "X", "Y", "Z", "U", "C")
+INT_COLUMNS: dict[str, int] = {"CHIP_ID": 0, "U": 4, "C": 5}   # column name -> index
+MAX_PATCH_ERRORS: int = 50          # errors kept in PatchResult.errors (the count keeps all)
+MAX_PATCH_CHIPS: int = 100000       # same limit as the "chips" field
+MAX_LISTED_UNIVERSES: int = 10      # in the "universes not used" warning
+
+@dataclass(frozen=True, slots=True)
+class PatchResult:
+    """Outcome of loading one patch CSV."""
+    name: str                     # file name without folder (Path.name) -> meta.map_src
+    sha256: str                   # hashlib.sha256(file bytes).hexdigest(); "" if unreadable
+    layout: Layout | None         # None when there is at least one error
+    errors: tuple[str, ...]       # the first MAX_PATCH_ERRORS errors, in file order
+    error_count: int              # all errors found
+    warnings: tuple[str, ...]
+```
+Build every result through one private helper `_result(name, sha, errors, warnings, layout=None)`
+that cuts `errors` to MAX_PATCH_ERRORS, sets `error_count = len(errors)` and forces
+`layout = None` when there are errors.
+
+`parse_patch(data: bytes, name: str) -> PatchResult` — never raises. Steps; a step that
+finds errors returns them and skips the later steps:
+1. `sha = hashlib.sha256(data).hexdigest()`. Decode `utf-8-sig`; `UnicodeDecodeError` ->
+   `"file is not UTF-8"`. No lines, or the first line is blank -> `"file is empty"`.
+2. Delimiter: `";"` if the first line has more `;` than `,`, else `","`. Read all rows with
+   `csv.reader(io.StringIO(text), delimiter=...)`. Row numbers are 1-based like in Excel
+   (the header is row 1; empty rows still count).
+3. Header: cells stripped; if the first six are not REQUIRED_COLUMNS (case-sensitive) ->
+   `f"row 1: the first columns must be CHIP_ID, X, Y, Z, U, C (found: {found})"` where
+   `found = ", ".join(the first six stripped header cells)`.
+   Non-empty header cells after the sixth -> warning `f"ignored columns: {', '.join(cells)}"`.
+   (Warnings found so far are kept in every later result, also with errors.)
+4. Values, for every row after the header; a row whose cells are all blank is skipped:
+   - fewer than 6 cells -> `f"row {n}: expected at least 6 columns, found {len(row)}"`
+   - CHIP_ID, U, C (in this order) must be ASCII digits after strip, else
+     `f"row {n}: {column} '{stripped text}' is not an integer"` (one message per bad cell)
+   - all three are integers: `U > 32767` -> `f"row {n}: U {u} must be in 0..32767"`;
+     else `C` not in 1..509 -> `f"row {n}: C {c} must be in 1..509"`.
+   (C <= 509 means the 4 channels of a chip always fit into 512.)
+   Then: no chip rows -> `"no chip rows"`; more than MAX_PATCH_CHIPS rows ->
+   `f"more than {MAX_PATCH_CHIPS} chips"`.
+5. Structure, walking the chip rows in file order with `prev_id = 0`, `prev_u = -1`,
+   `prev_c = 0` (collect all errors of this step):
+   - `chip_id != prev_id + 1` -> `f"row {n}: CHIP_ID {chip_id}, expected {prev_id + 1}"`
+   - `u == prev_u`: `c != prev_c + 4` ->
+     `f"row {n}: C {c}, expected {prev_c + 4} (4 channels per chip)"`; the chip counts in the
+     current universe either way.
+   - `u > prev_u`: a new universe entry `[u, c, 1]` starts.
+   - `u < prev_u` -> `f"row {n}: U {u} after U {prev_u}, universes must go up"` (the row is
+     not counted).
+   - then `prev_id, prev_u, prev_c = chip_id, max(u, prev_u), c`.
+   Because the comparison is with the previous row, one wrong row gives one or two messages,
+   not one for every row after it.
+6. No errors: universes between the first and the last used one that are missing ->
+   warning `f"universes not used: {text}"` with `text = "U71, U122"` (at most
+   MAX_LISTED_UNIVERSES names, then `f" and {k} more"`). Layout =
+   `layout_from_struct([(u, c, count), ...], name, sha)`.
+
+`read_patch(path: Path) -> PatchResult` — never raises: `path.read_bytes()`; `OSError` ->
+result with `name = path.name`, `sha256 = ""`, error `f"cannot read file: {exc.strerror or exc}"`.
+Otherwise `parse_patch(data, path.name)`.
+
+Text helpers (pure):
+```python
+def patch_summary(layout: Layout) -> str
+    # "1618 chips, 20 universes (U1-U20), 55-118 chips/universe"
+    # one universe: "(U1)"; equal counts: "112 chips/universe"
+def patch_tip(result: PatchResult) -> str
+    # layout: patch_summary(layout) + (f" | {len(warnings)} warning(s), see log" if warnings)
+    # errors: errors[0] + (f" (+{error_count - 1} more, see log)" if error_count > 1)
+def patch_log_lines(result: PatchResult) -> list[str]
+    # layout:  [f"patch {name}: {patch_summary(layout)}",
+    #           then one line per slice: f"patch: U{u}: {n} chips, C{c}-C{c + n * 4 - 1}"]
+    # errors:  [f"error: patch {name}: {error_count} error(s)",
+    #           then f"error: patch: {e}" for each kept error,
+    #           then, only if error_count > len(errors): f"error: patch: {error_count - len(errors)} more not shown"]
+    # both end with f"warning: patch: {w}" for each warning
+```
+Example (U1: 101 chips from C1): `"patch: U1: 101 chips, C1-C404"`.
+
+### 15.2 core/writer.py, core/fields.py, worker.py (R27)
+
+writer.py: `DEFAULT_COMPRESSION: str = "lzma"` (was "deflate9"). Nothing else changes:
+`DEFAULTS["compression"]`, the `RecordConfig.compression` default, the `PartWriter.finish`
+default and the settings fallback all use this constant. A settings.json saved by 0.1.1
+keeps its stored "deflate9" until the user picks another radio button.
+
+fields.py:
+- import `max_chips_per_universe` from `common.format`; import `PatchResult, patch_tip` from
+  `recorder.core.patch_csv`.
+- `DEFAULTS` gets a new LAST key `"patch_csv": ""` (the CSV path; "" = manual mapping).
+  settings.py needs no change (the key is saved and loaded like any other string).
+- new `is_patch_mode(values) -> bool`: `bool(values.get("patch_csv", "").strip())`.
+- `validate_form(values, patch: PatchResult | None = None)`:
+  - first: in patch mode, `patch is None` -> `errors["patch_csv"] = "patch CSV not loaded"`;
+    `patch.layout is None` -> `errors["patch_csv"] = patch_tip(patch)`.
+  - in patch mode the INT_RANGES loop skips the LAYOUT_KEYS, and the `make_layout` check is
+    not done (the CSV layout was already checked).
+  - manual mode: exactly as before. `patch` is ignored in manual mode.
+- `parse_form(values, patch=None)`: `validate_form(values, patch)`; `layout = patch.layout`
+  in patch mode, else `make_layout(...)` as before (private helper `_layout(values, patch)`).
+- new `per_universe_text(values, layout) -> str`: manual mode -> the chips_per_universe field
+  resolved (`"0"` -> `max_chips_per_universe(start_channel)`), so manual summaries do not
+  change; patch mode -> `"112"` when all slices have the same count, else `"55-118"`.
+- `summary_line(values, patch=None)`: "Check the highlighted fields" also when "patch_csv"
+  has an error; the head uses `per_universe_text(values, layout)` instead of
+  `layout.chips_per_universe`. Example (patch, crystal grid):
+  `"55-118 chips/universe | 20 universes | stride 6472 | 600 frames | 1 slices"`.
+- `tips.output_file_name` keeps calling `validate_form(values)` without a patch (it only
+  looks at the name fields).
+
+worker.py: `RECORDER_VERSION = "0.1.2"`. Nothing else: the worker already gets the layout in
+`RecordConfig`, the assembler waits only for the universes of the layout, and the writer
+puts `layout.source` / `source_sha` / slices into meta.json through `build_meta`.
+
+### 15.3 core/tips.py, ui/status_view.py and ui/form.py (R28)
+
+tips.py: `FIELD_TIPS["patch_csv"] = "Optional: the lighting patch fills the mapping"`
+(new last key). `field_tip` does not change. (It is in R28, not R27, because the form test
+expects one tip label for every FIELD_TIPS key.)
+
+status_view.py:
+```python
+WARNING_COLOR: str = "#e65100"     # orange: ignored universes, log warnings (moved above LOG_COLORS)
+LOG_COLORS: dict[str, str] = {"error": "#c62828", "success": "#2e7d32", "warning": WARNING_COLOR}
+```
+`log_kind`: after the "success" check, `line.startswith("warning:")` -> `"warning"`. The
+existing loop over LOG_COLORS creates the tag. Docstring: error, success, warning or normal.
+
+form.py — Input Mapping block, rows top to bottom:
+0. label "Patch CSV" | read-only entry (`state="readonly"`, `textvariable=self.vars["patch_csv"]`,
+   width ENTRY_WIDTH) kept in `self.entries["patch_csv"]` | tip label `tip_labels["patch_csv"]`
+   (made with `_tip`, then `configure(wraplength=tip.winfo_reqwidth())` so a long text wraps
+   inside the tip column instead of being cut)
+1. column 1: a `ttk.Frame` (sticky "w", `pady=(0, 2)`) with two `ttk.Button`s packed
+   `side="left", padx=(0, 6)`: "Browse..." (`_browse_patch`) and "Unlink" (`_unlink_patch`),
+   `cursor=POINTER`, kept in `self._patch_buttons`
+2. - 6. Chips Tag, Chips Count, Start Universe, Start Channel, Chips Per Universe (as before,
+   two rows lower).
+
+Constants:
+```python
+TIP_OK_STYLE: str = "TipOk.TLabel"     # tip background, foreground OK_COLOR
+OK_COLOR: str = "#2e7d32"
+MAPPING_TITLE: str = "Input Mapping"   # used in SECTIONS instead of the literal
+PATCH_LABEL: str = "Patch CSV"
+PATCH_FILETYPES: tuple[tuple[str, str], ...] = (("CSV files", "*.csv"),)
+FROM_PATCH: str = "from CSV"           # shown in a mapping entry without a CSV value
+FROM_PATCH_TIP: str = "From the patch CSV"
+```
+
+State and API (all new):
+```python
+self.patch: PatchResult | None            # the loaded patch, None in manual mode
+self.on_patch: Callable[[PatchResult | None], None] | None   # FormPanel(..., on_patch=None), set after set_values like on_change
+self._patch_path: str                     # the path self.patch was read from ("" = none)
+self._patch_vars: dict[str, tk.StringVar] # one per LAYOUT_KEYS key, the texts shown in patch mode
+
+def load_patch(self) -> None
+    # path = vars["patch_csv"] stripped; _patch_path = path;
+    # patch = read_patch(Path(path)) if path else None; _apply_mapping_mode(); on_patch(patch) if set
+def reload_patch(self) -> bool
+    # manual mode -> False. Read the file again; same sha256 as self.patch -> False (nothing changes).
+    # Otherwise replace self.patch, _apply_mapping_mode(), refresh(), return True (on_patch NOT called:
+    # the app logs it, see 15.4)
+def _browse_patch(self) -> None    # filedialog.askopenfilename(parent=self, filetypes=PATCH_FILETYPES); chosen -> vars["patch_csv"].set(chosen)
+def _unlink_patch(self) -> None    # vars["patch_csv"].set("")
+def _apply_mapping_mode(self) -> None
+```
+- `_changed` (trace callback), right after the `_loading` check: if the stripped
+  `vars["patch_csv"]` differs from `_patch_path` -> `load_patch()`. So Browse, Unlink and
+  `set_values` (also the first one in `__init__`, before `on_patch` is set) load the patch.
+- `_apply_mapping_mode`: patch mode = `_patch_path != ""`. The four LAYOUT_KEYS entries get
+  `textvariable=self._patch_vars[key], state="disabled"` in patch mode, and
+  `textvariable=self.vars[key]` with state "disabled" if locked else "normal" in manual
+  mode. `self.vars` keep the manual values all the time, so `get_values()` and
+  settings.json still hold them and Unlink brings them back. Texts in patch mode: with a
+  layout, chips = `str(layout.chips)`, start_universe = first slice port-address,
+  start_channel = first slice `dmx_offset + 1`, chips_per_universe = FROM_PATCH; without
+  a layout (errors) all four FROM_PATCH.
+- `refresh`: `validate_form(values, self.patch)` and `summary_line(values, self.patch)`.
+  Tips, in this order: key in errors -> red error (as before, so a broken patch shows
+  `capitalize(patch_tip(...))` in red); "patch_csv" in patch mode with a patch ->
+  `patch_tip(self.patch)` in TIP_OK_STYLE; a LAYOUT_KEYS key in patch mode ->
+  FROM_PATCH_TIP in TIP_STYLE; else `field_tip` as before (manual mode "patch_csv" shows the
+  FIELD_TIPS text).
+- `set_locked`: the patch entry gets "disabled" when locked and "readonly" when unlocked;
+  `_patch_buttons` like the Browse button (state + cursor); at the end
+  `_apply_mapping_mode()` so unlocking never enables the mapping entries in patch mode.
+
+form.py ends at about 475 lines (369 now): keep it readable, report the count.
+
+### 15.4 ui/app.py (R29)
+
+- import `PatchResult, patch_log_lines` from `recorder.core.patch_csv`.
+- `__init__`, right after the StatusView is packed: `self.form.on_patch = self._log_patch`;
+  if `self.form.patch is not None`: `self._log_patch(self.form.patch)` (the CSV from
+  settings.json was loaded before the log existed).
+- new `_log_patch(patch: PatchResult | None) -> None`: None -> log
+  `"patch CSV unlinked: manual mapping"`; else log every line of `patch_log_lines(patch)`.
+- `start_server`, first lines: `if self.form.reload_patch():` log
+  `"patch CSV changed on disk, reloaded"`, then `self._log_patch(self.form.patch)`. Then as
+  before; `parse_form(values, self.form.patch)`.
+  (The check is at Start server, not at Start record: the worker and its universe table are
+  built from the layout when the server starts, and the form is locked while it runs.)
+- `_update_buttons`: `validate_form(self.form.get_values(), self.form.patch)`; a broken or
+  missing patch keeps the server button grey.

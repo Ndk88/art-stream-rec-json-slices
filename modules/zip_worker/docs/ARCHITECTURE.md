@@ -5,8 +5,8 @@ Sections marked **(outline)** get their exact API before the matching task is is
 
 ## 1. Goal
 
-Console program on the UE server. It watches `incoming/` for JSON v1 zips
-(`docs/JSON-V1-SPEC.md`), checks and unpacks them, and publishes a show folder in `shows/`
+Console program on the UE server. It watches `incoming/` for JSON show zips (format version 2)
+(`docs/JSON-SPEC.md`), checks and unpacks them, and publishes a show folder in `shows/`
 only when everything is valid. UE reads `shows/` and trusts every folder there.
 Standard library only, Python 3.13, Windows 11. Started manually or from a `.bat`.
 

@@ -183,7 +183,7 @@ the recording fps, the same frame is written again (as a cheap "hold").
 
 ## Output format (JSON v1)
 
-Full specification: [docs/JSON-V1-SPEC.md](docs/JSON-V1-SPEC.md).
+Full specification: [docs/JSON-SPEC.md](docs/JSON-SPEC.md).
 
 ```
 Show_Name_v1.zip
@@ -269,7 +269,7 @@ as it was.
 ## Repository layout
 
 ```
-docs/JSON-V1-SPEC.md          the file format (source of truth)
+docs/JSON-SPEC.md          the file format (source of truth)
 modules/
   common/                     Art-Net parsing, JSON v1 writing and validation (shared)
   recorder/                   the recorder: core/ (logic), ui/ (tkinter), run_recorder.py

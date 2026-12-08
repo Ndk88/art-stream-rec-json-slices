@@ -5,7 +5,7 @@ Read-only for the implementing agent. Changes are made by the user/reviewer only
 ## 1. Goal
 
 Shared pure logic used by `recorder` and `zip_worker`: Art-Net packet parsing, the JSON v1
-format (`docs/JSON-V1-SPEC.md`) and its validation. No sockets, no files, no printing,
+format (`docs/JSON-SPEC.md`) and its validation. No sockets, no files, no printing,
 no tkinter, no `time` calls. Standard library only.
 
 ## 2. File layout
@@ -50,7 +50,7 @@ PARTIAL_SUFFIX: str = ".part"
 MAX_NAME_LENGTH: int = 40
 MAX_SHOW_NAME_LENGTH: int = 100
 META_KEYS: tuple[str, ...]    # the 20 meta keys in spec 3.1 order, last one is "parts"
-DEBUG_KEYS: tuple[str, ...]   # the 10 debug keys in spec 3.3 order
+DEBUG_KEYS: tuple[str, ...]   # the 10 debug keys in spec 3.4 order
 ```
 
 ### 3.2 Dataclasses (all `@dataclass(frozen=True, slots=True)`)
@@ -220,3 +220,135 @@ Use `bytes(d)` for the value check: it runs in C and is ~100x faster than a Pyth
    - sum of sizes > max_total_bytes -> `zip: uncompressed size <sum> exceeds limit <max>`
 
 This blocks path traversal (`../x`, absolute paths, folders) because only exact names pass.
+
+## 5. Format version 2: per-universe layout (C03, C04)
+
+Approved by the user on 2026-12-08 for recorder 0.1.2. Section 5 wins over sections 3 and 4
+where they differ. Format: `docs/JSON-SPEC.md` (version 2), sections 3.1, 3.3 and 6.
+
+Why: a light installation can have a different number of chips in every universe (the
+lighting patch CSV decides). One "chips per universe" number cannot describe that, so the
+layout becomes a list of universe slices. The manual 4-number layout still exists: it is
+just turned into slices.
+
+### 5.1 format.py (C03)
+
+Constants:
+```python
+FORMAT_VERSION: str = "2"
+MAP_SRC_MANUAL: str = "manual"   # map_src / map_src_sha of a layout without a patch CSV
+META_KEYS: tuple[str, ...] = (
+    "fl_f", "fr_v", "rec_at", "rec_v", "inst_n", "chips_t", "chips_c",
+    "seq_n", "seq_id", "seq_v", "seq_d", "seq_fps", "seq_f", "seq_f_s",
+    "map_c_p_c", "map_u_c", "map_src", "map_src_sha", "map_struct", "parts",
+)
+```
+(`map_s_u`, `map_s_c`, `map_c_p_u` are gone; still 20 keys, "parts" is still the last.)
+Module docstring: "JSON show format (version 2): ...".
+
+`UniverseSlice` does not change. `Layout` is REPLACED:
+```python
+@dataclass(frozen=True, slots=True)
+class Layout:
+    """How chips are packed into Art-Net universes: one slice per universe."""
+
+    slices: tuple[UniverseSlice, ...]
+    source: str = MAP_SRC_MANUAL        # -> meta.map_src (patch CSV file name or "manual")
+    source_sha: str = MAP_SRC_MANUAL    # -> meta.map_src_sha (sha256 hex or "manual")
+
+    @property
+    def chips(self) -> int:             # sum of slice.chip_count
+    @property
+    def universes(self) -> int:         # len(self.slices)
+    @property
+    def stride(self) -> int:            # self.chips * CHANNELS_PER_CHIP
+    def universe_slices(self) -> list[UniverseSlice]:   # list(self.slices)
+```
+`start_universe`, `start_channel`, `chips_per_universe` attributes no longer exist.
+
+New function (put it right after `make_layout`):
+```python
+def layout_from_struct(
+    struct: Sequence[tuple[int, int, int]],
+    source: str = MAP_SRC_MANUAL,
+    source_sha: str = MAP_SRC_MANUAL,
+) -> Layout:
+    """Build a Layout from (universe, start_channel, chip_count) triples, in order."""
+```
+- Walk the triples in order with `first = 0`, `previous = -1`. For each
+  `(universe, start_channel, count)`, raise `ValueError` (messages exactly as written) when:
+  `not 0 <= universe <= MAX_PORT_ADDRESS` -> "universe must be in 0..32767";
+  `universe <= previous` -> "universes must go up";
+  `not 1 <= start_channel <= 509` -> "start_channel must be in 1..509";
+  `not 1 <= count <= max_chips_per_universe(start_channel)` -> "chip count out of range".
+  Then append `UniverseSlice(universe, first, count, start_channel - 1)`,
+  `first += count`, `previous = universe`.
+- Empty struct -> `ValueError("struct must not be empty")` (checked first).
+- Return `Layout(tuple(slices), source, source_sha)`.
+
+`make_layout(chips, start_universe, start_channel, chips_per_universe=0)` keeps its
+signature, its checks and its error messages (in the same order). After the checks it
+computes `universes = -(-chips // chips_per_universe)` (with the resolved chips_per_universe),
+keeps the "layout exceeds port-address 32767" check on that number, and returns
+`layout_from_struct(struct)` where entry k (k = 0 .. universes-1) is
+`(start_universe + k, start_channel, min(chips, (k + 1) * chips_per_universe) - k * chips_per_universe)`.
+So `make_layout(300, 0, 1, 0).universe_slices()` is still
+`[UniverseSlice(0, 0, 128, 0), UniverseSlice(1, 128, 128, 0), UniverseSlice(2, 256, 44, 0)]`
+and its source / source_sha are "manual".
+
+`build_meta`: the three `map_*` lines that used the removed attributes are replaced; the map
+part of the returned dict, in this order, is:
+```python
+"map_c_p_c": str(CHANNELS_PER_CHIP),
+"map_u_c": str(layout.universes),
+"map_src": layout.source,
+"map_src_sha": layout.source_sha,
+"map_struct": [
+    {"u": str(s.port_address), "c": str(s.dmx_offset + 1),
+     "n": str(s.chip_count), "f": str(s.first_chip)}
+    for s in layout.slices
+],
+```
+`chips_c` and `seq_f_s` are unchanged (`layout.chips`, `layout.stride`).
+
+### 5.2 validate.py (C04)
+
+```python
+INT_KEYS: tuple[str, ...] = (
+    "chips_c", "seq_v", "seq_fps", "seq_f", "seq_f_s", "map_c_p_c", "map_u_c",
+)
+LIST_KEYS: tuple[str, ...] = ("map_struct", "parts")    # the meta keys that are not strings
+SHA256_RE: re.Pattern[str] = re.compile(r"^[0-9a-f]{64}$")
+```
+Import `MAP_SRC_MANUAL` from `common.format`. `math` is no longer needed (remove the import).
+
+Changes to the stages of 4.1:
+2. Keys and types: "must be a string" is checked for every META_KEYS key not in LIST_KEYS.
+3. `fr_v` != "2" -> `meta: fr_v must be '2'`.
+4. Ranges: the two `map_s_u` / `map_s_c` checks are DELETED. After `seq_f_s must equal chips_c * 4`,
+   in this order:
+   - `map_u_c` < 1 -> `meta: map_u_c must be >= 1`
+   - map source (only the first that applies):
+     `map_src == ""` -> `meta: map_src must not be empty`;
+     `map_src == "manual"` and `map_src_sha != "manual"` -> `meta: map_src_sha must be 'manual' when map_src is 'manual'`;
+     `map_src != "manual"` and `map_src_sha` does not fullmatch SHA256_RE ->
+     `meta: map_src_sha must be 64 lowercase hex characters`.
+5. Derived: the `map_c_p_u` / `map_u_c` check is REPLACED by the struct check (5.3) when
+   `chips_c` and `map_u_c` are integers; its errors are appended first. The seq_d check and
+   the parts check follow unchanged.
+
+### 5.3 struct check (private `_validate_struct(struct, chips, universes) -> list[str]`)
+
+Put it right before `_validate_parts`. Returns **at most one** error, the first found:
+- not a non-empty list -> `meta: 'map_struct' must be a non-empty list`
+- for entry i = 0, 1, 2, ... (0-based), with `expected_first = 0`, `previous = -1`:
+  - not a dict with exactly the keys u, c, n, f, all str values ->
+    `meta: map_struct <i> must have string keys u, c, n, f`
+  - `u = _to_int(u)` is None or > 32767 -> `meta: map_struct <i> u must be in 0..32767`
+  - `u <= previous` -> `meta: map_struct <i> u must be greater than <previous>`
+  - `c` is None or not in 1..509 -> `meta: map_struct <i> c must be in 1..509`
+  - `n` is None or not in 1..max_chips_per_universe(c) -> `meta: map_struct <i> n must be in 1..<max>`
+  - `f != expected_first` (None counts as different) -> `meta: map_struct <i> f must be <expected_first>`
+  - then `expected_first += n`, `previous = u`
+- `len(struct) != universes` -> `meta: map_struct has <len> universes, map_u_c is <universes>`
+- `expected_first != chips` -> `meta: map_struct covers <expected_first> chips, chips_c is <chips>`
