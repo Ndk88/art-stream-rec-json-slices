@@ -4,8 +4,7 @@
 Implement `modules/recorder/docs/ARCHITECTURE.md` section 16.7. The MVR folder field, its
 Browse button and the `mvr_dir` setting go away: the .mvr is always written next to the
 patch CSV. The MVR block becomes two rows: "Path" with the short path and Export MVR on the
-right, then the status tip under them. Also drop the unused `MAX_PATCH_ERRORS` import in
-mvr_export.py. Use `replace_in_file`.
+right, then the status tip under them. Use `replace_in_file`.
 
 ## Files
 - modify `modules/recorder/core/mvr_export.py`

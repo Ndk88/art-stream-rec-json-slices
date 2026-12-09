@@ -2073,7 +2073,7 @@ core/patch_csv.py:
 
 core/mvr_export.py:
 - delete `ChipPoint`, `XYZ_COLUMNS`, `chip_points` and the `math` import; import
-  `MAX_PATCH_ERRORS, ChipPoint, PatchResult` from `recorder.core.patch_csv`.
+  `ChipPoint, PatchResult` from `recorder.core.patch_csv` (MAX_PATCH_ERRORS is no longer needed here; removed in the review after R33).
 - `MvrResult` new last field `replaced: bool = False` (an existing target was overwritten).
 - `export_mvr(patch: PatchResult, target: Path, provider_version: str) -> MvrResult`
   (the CSV is no longer read here; the app reloads the patch first), never raises:
@@ -2148,8 +2148,6 @@ User decision (2026-12-09): the MVR folder choice goes away. The .mvr file is al
 `<CSV folder>/<CSV stem>.mvr` (fixed). 16.7 wins over 16.5 - 16.6 where they differ.
 
 core/mvr_export.py:
-- import only `ChipPoint, PatchResult` from `recorder.core.patch_csv` (MAX_PATCH_ERRORS is
-  not used here since R32).
 - `mvr_target(csv_path: str) -> Path | None` (the `mvr_dir` argument is gone): None if
   `csv_path.strip() == ""`; else `source = Path(csv_path.strip())`,
   `source.parent / (source.stem + ".mvr")`.
