@@ -21,6 +21,7 @@ from recorder.core.fields import (
     summary_line,
     validate_form,
 )
+from recorder.core.mvr_export import MVR_VERSION_TEXT
 from recorder.core.patch_csv import PatchResult, patch_tip, read_patch
 from recorder.core.tips import field_tip, output_file_name
 from recorder.core.writer import COMPRESSION_LABELS, COMPRESSION_METHODS
@@ -48,6 +49,8 @@ PATCH_LABEL: str = "Patch CSV"
 PATCH_FILETYPES: tuple[tuple[str, str], ...] = (("CSV files", "*.csv"),)
 FROM_PATCH: str = "from CSV"           # shown in a mapping entry without a CSV value
 FROM_PATCH_TIP: str = "From the patch CSV"
+EXPORT_MVR_TEXT: str = f"Export MVR ({MVR_VERSION_TEXT})"      # "Export MVR (1.5)"
+MVR_FILETYPES: tuple[tuple[str, str], ...] = (("MVR files", "*.mvr"),)
 SECTIONS = (  # (title, ((key, label, kind), ...)), in this order
     (
         SEQUENCE_TITLE,
@@ -120,6 +123,7 @@ class FormPanel(ttk.Frame):
         self.locked: bool = False
         self.on_change: Callable[[], None] | None = None
         self.on_patch: Callable[[PatchResult | None], None] | None = None
+        self.on_export: Callable[[Path], None] | None = None
         self.patch: PatchResult | None = None
         self._patch_path: str = ""
         self._patch_vars: dict[str, tk.StringVar] = {}
@@ -147,7 +151,7 @@ class FormPanel(ttk.Frame):
         """Create the layout blocks, top to bottom."""
         for title, fields in SECTIONS:
             block = self._block(title)
-            offset = 2 if title == MAPPING_TITLE else 0
+            offset = 3 if title == MAPPING_TITLE else 0
             if offset:
                 self._build_patch_rows(block)
             for row, (key, label, kind) in enumerate(fields):
@@ -223,7 +227,7 @@ class FormPanel(ttk.Frame):
         self._tip(block, row, key)
 
     def _build_patch_rows(self, block: ttk.LabelFrame) -> None:
-        """Patch CSV row (row 0) and the Browse/Unlink buttons (row 1)."""
+        """Patch CSV row (row 0), Browse/Unlink (row 1) and Export MVR (row 2)."""
         self._label(block, 0, PATCH_LABEL)
         entry = ttk.Entry(
             block,
@@ -244,6 +248,10 @@ class FormPanel(ttk.Frame):
             button = ttk.Button(box, text=text, command=command, cursor=POINTER)
             button.pack(side="left", padx=(0, 6))
             self._patch_buttons.append(button)
+        self.export_button = ttk.Button(
+            block, text=EXPORT_MVR_TEXT, command=self._export_mvr, cursor=POINTER
+        )
+        self.export_button.grid(row=2, column=1, sticky="w", pady=(0, 2))
 
     def _slot(self, block: ttk.LabelFrame, row: int) -> ttk.Frame:
         """An empty frame at the bottom of the block; the app puts its buttons in it."""
@@ -373,6 +381,36 @@ class FormPanel(ttk.Frame):
         """Unlink the patch CSV; the form goes back to manual mapping."""
         self.vars["patch_csv"].set("")
 
+    @property
+    def patch_path(self) -> str:
+        """The path of the linked patch CSV ("" in manual mode)."""
+        return self._patch_path
+
+    def _export_mvr(self) -> None:
+        """Open the save dialog and hand the chosen target to on_export."""
+        source = Path(self._patch_path)
+        chosen = filedialog.asksaveasfilename(
+            parent=self,
+            defaultextension=".mvr",
+            filetypes=MVR_FILETYPES,
+            initialdir=str(source.parent),
+            initialfile=source.stem + ".mvr",
+        )
+        if chosen and self.on_export is not None:
+            self.on_export(Path(chosen))
+
+    def _apply_export_state(self) -> None:
+        """Enable Export MVR only when unlocked and a valid patch is linked."""
+        enabled = (
+            not self.locked
+            and self.patch is not None
+            and self.patch.layout is not None
+        )
+        self.export_button.configure(
+            state="normal" if enabled else "disabled",
+            cursor=POINTER if enabled else "",
+        )
+
     def _patch_text(self, key: str) -> str:
         """Text of one mapping entry in patch mode (FROM_PATCH without a layout)."""
         layout = self.patch.layout if self.patch is not None else None
@@ -466,6 +504,7 @@ class FormPanel(ttk.Frame):
             self.folder_error.grid_remove()
         self.output_name_var.set(output_file_name(values) or "-")
         self.summary_var.set(summary_line(values, self.patch))
+        self._apply_export_state()
         return errors
 
     def set_locked(self, locked: bool) -> None:
@@ -489,3 +528,4 @@ class FormPanel(ttk.Frame):
         if not locked:
             self._apply_fps_custom_state()
         self._apply_mapping_mode()
+        self._apply_export_state()

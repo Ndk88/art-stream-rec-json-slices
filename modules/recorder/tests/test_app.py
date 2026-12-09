@@ -181,7 +181,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(right.winfo_children(), [self.app.status_view])
 
     def test_title(self) -> None:
-        self.assertEqual(self.app.root.title(), "Art-Stream Recorder 0.1.2")
+        self.assertEqual(self.app.root.title(), "Art-Stream Recorder 0.1.3")
 
     def test_close_saves_settings(self) -> None:
         self.app.form.vars["chips"].set("300")
@@ -319,6 +319,30 @@ class PatchAppTests(unittest.TestCase):
         self.assertEqual(self.log()[-1], "fix the highlighted fields first")
         self.app._update_buttons()
         self.assertEqual(self.app.server_button.kind, LOCKED)
+
+    def test_export_mvr(self) -> None:
+        target = self.dir / "p.mvr"
+        self.assertTrue(self.app.export_mvr(target))
+        self.assertTrue(target.is_file())
+        self.assertEqual(self.log()[-1], "saved: p.mvr (MVR 1.5): 3 chips, 2 universes")
+
+    def test_export_mvr_errors(self) -> None:
+        target = self.dir / "p.mvr"
+        self.patch_csv.write_bytes(b"CHIP_ID,X,Y,Z,U,C\n1,a,0,0,1,1\n")
+        self.assertFalse(self.app.export_mvr(target))
+        self.assertFalse(target.exists())
+        lines = self.log()
+        index = lines.index("patch CSV changed on disk, reloaded")
+        self.assertEqual(
+            lines[index + 1], "patch p.csv: 1 chips, 1 universes (U1), 1 chips/universe"
+        )
+        self.assertEqual(
+            lines[-2:],
+            [
+                "error: mvr p.mvr not saved: 1 error(s)",
+                "error: mvr: row 2: X 'a' is not a number",
+            ],
+        )
 
 
 if __name__ == "__main__":

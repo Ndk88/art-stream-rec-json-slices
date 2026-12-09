@@ -221,7 +221,7 @@ class WorkerTests(unittest.TestCase):
         self.worker = None
 
     def test_version(self) -> None:
-        self.assertEqual(RECORDER_VERSION, "0.1.2")
+        self.assertEqual(RECORDER_VERSION, "0.1.3")
 
     def test_manual_stop(self) -> None:
         w = self.start(duration_frames=0)

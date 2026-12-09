@@ -12,6 +12,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from recorder.core.fields import parse_form, validate_form
+from recorder.core.mvr_export import export_mvr, mvr_log_lines
 from recorder.core.patch_csv import PatchResult, patch_log_lines
 from recorder.core.settings import load_settings, save_settings
 from recorder.core.worker import (
@@ -75,6 +76,7 @@ class RecorderApp:
         self.status_view = StatusView(right)
         self.status_view.pack(fill="both", expand=True)
         self.form.on_patch = self._log_patch
+        self.form.on_export = self.export_mvr
         if self.form.patch is not None:  # the CSV from settings.json was loaded before the log existed
             self._log_patch(self.form.patch)
         root.columnconfigure(1, weight=1)
@@ -142,6 +144,16 @@ class RecorderApp:
             self.worker.stop_record()
         else:
             self.worker.start_record()
+
+    def export_mvr(self, target: Path) -> bool:
+        """Write the linked patch CSV as an MVR file to target; log the result."""
+        if self.form.reload_patch():
+            self.status_view.log("patch CSV changed on disk, reloaded")
+            self._log_patch(self.form.patch)
+        result = export_mvr(Path(self.form.patch_path), target, RECORDER_VERSION)
+        for line in mvr_log_lines(result):
+            self.status_view.log(line)
+        return not result.errors
 
     def close(self) -> None:
         """Save settings, stop the worker, destroy the window."""

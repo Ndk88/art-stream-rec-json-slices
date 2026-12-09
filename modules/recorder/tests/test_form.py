@@ -5,11 +5,12 @@ import tempfile
 import tkinter as tk
 import unittest
 from pathlib import Path
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 from recorder.core.fields import DEFAULTS
 from recorder.core.tips import FIELD_TIPS
 from recorder.ui.form import (
+    EXPORT_MVR_TEXT,
     FormPanel,
     POINTER,
     SUMMARY_WRAP,
@@ -384,6 +385,74 @@ class TestPatchRow(unittest.TestCase):
         form = FormPanel(self.root, values, None, calls.append)
         self.assertEqual(form.patch.layout.chips, 3)
         self.assertEqual(calls, [])
+
+
+class TestExportMvr(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "p.csv"
+        self.path.write_bytes(OK)
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.form = FormPanel(self.root, good())
+        self.form.pack()
+        self.exports: list = []
+        self.form.on_export = self.exports.append
+
+    def tearDown(self) -> None:
+        self.root.destroy()
+        del self.root
+        gc.collect()  # free Tk variables in the main thread (worker threads must never do it)
+        self.tmp.cleanup()
+
+    def state(self) -> tuple[str, str]:
+        """(state, cursor) of the Export MVR button."""
+        button = self.form.export_button
+        return str(button.cget("state")), str(button.cget("cursor"))
+
+    def test_text(self) -> None:
+        self.assertEqual(EXPORT_MVR_TEXT, "Export MVR (1.5)")
+        self.assertEqual(str(self.form.export_button.cget("text")), EXPORT_MVR_TEXT)
+
+    def test_state(self) -> None:
+        self.assertEqual(self.state(), ("disabled", ""))
+        self.form.vars["patch_csv"].set(str(self.path))
+        self.assertEqual(self.form.patch_path, str(self.path))
+        self.assertEqual(self.state(), ("normal", POINTER))
+        self.form.set_locked(True)
+        self.assertEqual(self.state(), ("disabled", ""))
+        self.form.set_locked(False)
+        self.assertEqual(self.state(), ("normal", POINTER))
+        self.path.write_bytes(BAD)
+        self.assertTrue(self.form.reload_patch())
+        self.assertEqual(self.state(), ("disabled", ""))
+        self.form._unlink_patch()
+        self.assertEqual(self.form.patch_path, "")
+        self.assertEqual(self.state(), ("disabled", ""))
+
+    def test_export_dialog(self) -> None:
+        self.form.vars["patch_csv"].set(str(self.path))
+        folder = self.path.parent
+        calls: list[dict[str, object]] = []
+        results = [str(folder / "x.mvr"), ""]
+        original = filedialog.asksaveasfilename
+
+        def fake(**kwargs: object) -> str:
+            calls.append(kwargs)
+            return results.pop(0)
+
+        try:
+            filedialog.asksaveasfilename = fake
+            self.form._export_mvr()
+            self.form._export_mvr()
+        finally:
+            filedialog.asksaveasfilename = original
+        self.assertEqual(self.exports, [folder / "x.mvr"])
+        first = calls[0]
+        self.assertEqual(first["initialfile"], "p.mvr")
+        self.assertEqual(first["initialdir"], str(folder))
+        self.assertEqual(first["defaultextension"], ".mvr")
+        self.assertEqual(first["filetypes"], (("MVR files", "*.mvr"),))
 
 
 class TestCapitalize(unittest.TestCase):
