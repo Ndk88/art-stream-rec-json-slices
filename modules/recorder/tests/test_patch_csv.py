@@ -8,6 +8,7 @@ from pathlib import Path
 from common.format import UniverseSlice, layout_from_struct
 from recorder.core.patch_csv import (
     PatchResult,
+    csv_rows,
     parse_patch,
     patch_log_lines,
     patch_summary,
@@ -161,6 +162,15 @@ class TestParsePatch(unittest.TestCase):
             self.assertEqual(missing.sha256, "")
             self.assertIsNone(missing.layout)
             self.assertTrue(missing.errors[0].startswith("cannot read file: "))
+
+
+class TestCsvRows(unittest.TestCase):
+    def test_csv_rows(self):
+        self.assertEqual(
+            csv_rows("a;b;c,d\n1;2;3\n"), [["a", "b", "c,d"], ["1", "2", "3"]]
+        )
+        self.assertEqual(csv_rows("a,b;c\r\n1,2\r\n"), [["a", "b;c"], ["1", "2"]])
+        self.assertEqual(csv_rows(""), [])
 
 
 class TestTextHelpers(unittest.TestCase):

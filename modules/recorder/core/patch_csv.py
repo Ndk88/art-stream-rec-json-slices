@@ -48,6 +48,14 @@ def _result(
     )
 
 
+def csv_rows(text: str) -> list[list[str]]:
+    """Split decoded CSV text into rows; delimiter ';' if the first line has more ';' than ','."""
+    lines = text.splitlines()
+    first = lines[0] if lines else ""
+    delimiter = ";" if first.count(";") > first.count(",") else ","
+    return list(csv.reader(io.StringIO(text), delimiter=delimiter))
+
+
 def parse_patch(data: bytes, name: str) -> PatchResult:
     """Parse and check a patch CSV; never raises.
 
@@ -65,8 +73,7 @@ def parse_patch(data: bytes, name: str) -> PatchResult:
     if not lines or not lines[0].strip():
         return _result(name, sha, ["file is empty"], [])
     # 2. delimiter from the first line, then all rows
-    delimiter = ";" if lines[0].count(";") > lines[0].count(",") else ","
-    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    rows = csv_rows(text)
     # 3. header
     header = [cell.strip() for cell in rows[0]]
     warnings: list[str] = []
