@@ -7,7 +7,9 @@ from pathlib import Path
 
 from common.format import UniverseSlice, layout_from_struct
 from recorder.core.patch_csv import (
+    ChipPoint,
     PatchResult,
+    chip_points,
     csv_rows,
     parse_patch,
     patch_log_lines,
@@ -171,6 +173,75 @@ class TestCsvRows(unittest.TestCase):
         )
         self.assertEqual(csv_rows("a,b;c\r\n1,2\r\n"), [["a", "b;c"], ["1", "2"]])
         self.assertEqual(csv_rows(""), [])
+
+
+class TestChipPoints(unittest.TestCase):
+    def test_points(self):
+        r = P(f"{H},Name\n1,4532,11284,4385,1,1,RGBW\n2,0.5,-2,3,1,5,RGBW\n3,1,2,3,2,1,RGBW\n")
+        self.assertEqual(
+            r.points,
+            (
+                ChipPoint(1, 4532.0, 11284.0, 4385.0, 1, 1),
+                ChipPoint(2, 0.5, -2.0, 3.0, 1, 5),
+                ChipPoint(3, 1.0, 2.0, 3.0, 2, 1),
+            ),
+        )
+        self.assertEqual(r.mvr_errors, ())
+        self.assertEqual(r.mvr_error_count, 0)
+
+    def test_semicolon_decimal_comma(self):
+        raw = b"\xef\xbb\xbfCHIP_ID;X;Y;Z;U;C\r\n1;45,32;0;-1,5;1;1\r\n;;;;;\r\n"
+        self.assertEqual(
+            parse_patch(raw, "p.csv").points, (ChipPoint(1, 45.32, 0.0, -1.5, 1, 1),)
+        )
+
+    def test_chip_points_errors(self):
+        self.assertEqual(
+            chip_points(csv_rows(f"{H}\n1,a,0,0,0,1\n2,0,,nan,0,5\n3,0,0,inf,1,1\n")),
+            (
+                [],
+                [
+                    "row 2: X 'a' is not a number",
+                    "row 2: U 0, MVR universes start at 1",
+                    "row 3: Y '' is not a number",
+                    "row 3: Z 'nan' is not a number",
+                    "row 3: U 0, MVR universes start at 1",
+                    "row 4: Z 'inf' is not a number",
+                ],
+            ),
+        )
+
+    def test_mvr_errors_keep_layout(self):
+        r = P(f"{H}\n1,a,0,0,1,1\n2,0,0,0,1,5\n")
+        self.assertIsNotNone(r.layout)
+        self.assertEqual(r.layout.chips, 2)
+        self.assertEqual((r.errors, r.error_count), ((), 0))
+        self.assertEqual(r.points, ())
+        self.assertEqual(
+            (r.mvr_errors, r.mvr_error_count),
+            (("row 2: X 'a' is not a number",), 1),
+        )
+        self.assertEqual(patch_tip(r), "2 chips, 1 universes (U1), 2 chips/universe")
+        self.assertEqual(
+            patch_log_lines(r)[-2:],
+            [
+                "warning: mvr export blocked: 1 error(s) in X/Y/Z/U",
+                "warning: mvr: row 2: X 'a' is not a number",
+            ],
+        )
+
+    def test_mvr_error_cap(self):
+        rows = "".join(f"{i},a,0,0,1,{4 * i - 3}\n" for i in range(1, 53))
+        r = P(H + "\n" + rows)
+        self.assertEqual((r.mvr_error_count, len(r.mvr_errors)), (52, 50))
+        lines = patch_log_lines(r)
+        self.assertEqual(lines[-1], "warning: mvr: 2 more not shown")
+        self.assertEqual(len([l for l in lines if l.startswith("warning: mvr")]), 52)
+
+    def test_no_points_on_patch_errors(self):
+        r = P(f"{H}\n2,a,0,0,1,1\n")
+        self.assertIsNone(r.layout)
+        self.assertEqual((r.points, r.mvr_errors, r.mvr_error_count), ((), (), 0))
 
 
 class TestTextHelpers(unittest.TestCase):

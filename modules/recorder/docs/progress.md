@@ -33,7 +33,7 @@
 | R29  | app: patch log, re-read at Start server      | done   |
 | R30  | core/mvr_export.py + csv_rows + tests        | done   |
 | R31  | form + app: Export MVR button, 0.1.3         | done   |
-| R32  | core: X/Y/Z at load, export from patch, mvr_dir | todo   |
+| R32  | core: X/Y/Z at load, export from patch, mvr_dir | done   |
 | R33  | form: MVR block (folder, file, export, tip)  | todo   |
 
 ## Notes
@@ -78,3 +78,4 @@
 2026-12-09: R30 done — new core/mvr_export.py per ARCHITECTURE 16.3 (ChipPoint/MvrResult, make_uuid, absolute_address, chip_points, gdtf_description, scene_xml, mvr_bytes, export_mvr, mvr_log_lines) + csv_rows in patch_csv.py (used by parse_patch step 2), 16 new unittest tests, full recorder suite of 201 tests all pass in ~9.9 s; mvr_export.py is 333 lines (target was about 235, kept readable).
 2026-12-09: R31 done — form.py per ARCHITECTURE 16.4 (Export MVR (1.5) button under Browse/Unlink, on_export callback, patch_path property, _apply_export_state in refresh/set_locked), app.py (on_export = export_mvr, public export_mvr with reload + mvr_log_lines), worker.py RECORDER_VERSION 0.1.3, 3 new test_form + 2 new test_app tests, full recorder suite of 206 tests all pass in ~10 s, 3 runs in a row; form.py is 531 lines (target was about 525).
 2026-12-09 Review fix (reviewer): mvr_export.mvr_bytes writes zip entries with a fixed date_time (ZIP_DATE_TIME, _zip_entry), so the same CSV gives the same bytes and test_mvr_zip/test_export_ok cannot fail across a second boundary; new test_zip_date_time; ARCHITECTURE 16.1 updated.
+2026-12-09: R32 done — patch_csv.py per ARCHITECTURE 16.5 (ChipPoint/XYZ_COLUMNS/chip_points(rows) moved here, PatchResult.points/mvr_errors/mvr_error_count, parse_patch step 7, patch_log_lines MVR warnings), mvr_export.py (export_mvr takes the loaded PatchResult, MvrResult.replaced, mvr_target/mvr_file_text/mvr_status), fields.py (mvr_dir DEFAULTS key), app.py (export_mvr from self.form.patch), 15 new + 4 updated unittest tests, full recorder suite of 215 tests all pass in ~10.3 s; mvr_export.py is 324 lines and patch_csv.py 290 lines (target was about 235, kept readable).

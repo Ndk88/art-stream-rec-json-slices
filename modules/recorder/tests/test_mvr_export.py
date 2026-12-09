@@ -13,14 +13,17 @@ from recorder.core.mvr_export import (
     MVR_VERSION_TEXT,
     ChipPoint,
     absolute_address,
-    chip_points,
     export_mvr,
     gdtf_description,
     make_uuid,
     mvr_bytes,
+    mvr_file_text,
     mvr_log_lines,
+    mvr_status,
+    mvr_target,
     scene_xml,
 )
+from recorder.core.patch_csv import parse_patch
 
 H = "CHIP_ID,X,Y,Z,U,C"
 OK = f"{H},Name\n1,4532,11284,4385,1,1,RGBW\n2,0.5,-2,3,1,5,RGBW\n3,1,2,3,2,1,RGBW\n".encode()
@@ -29,6 +32,11 @@ POINTS = [
     ChipPoint(2, 0.5, -2.0, 3.0, 1, 5),
     ChipPoint(3, 1.0, 2.0, 3.0, 2, 1),
 ]
+
+
+def P(data: bytes):
+    """Parse the bytes as p.csv."""
+    return parse_patch(data, "p.csv")
 
 
 class TestHelpers(unittest.TestCase):
@@ -47,40 +55,6 @@ class TestHelpers(unittest.TestCase):
         self.assertNotEqual(a, make_uuid("crystal", "fixture", 1, 5))
         self.assertEqual(a, a.upper())
         self.assertEqual(len(a), 36)
-
-
-class TestChipPoints(unittest.TestCase):
-    def test_chip_points_ok(self):
-        self.assertEqual(chip_points(OK, "p.csv"), (POINTS, []))
-
-    def test_semicolon_decimal_comma(self):
-        raw = b"\xef\xbb\xbfCHIP_ID;X;Y;Z;U;C\r\n1;45,32;0;-1,5;1;1\r\n;;;;;\r\n"
-        self.assertEqual(
-            chip_points(raw, "p.csv"), ([ChipPoint(1, 45.32, 0.0, -1.5, 1, 1)], [])
-        )
-
-    def test_patch_errors(self):
-        self.assertEqual(
-            chip_points(f"{H}\n2,0,0,0,1,1\n".encode(), "p.csv"),
-            ([], ["patch: row 2: CHIP_ID 2, expected 1"]),
-        )
-
-    def test_xyz_errors(self):
-        raw = f"{H}\n1,a,0,0,0,1\n2,0,,nan,0,5\n3,0,0,inf,1,1\n".encode()
-        self.assertEqual(
-            chip_points(raw, "p.csv"),
-            (
-                [],
-                [
-                    "row 2: X 'a' is not a number",
-                    "row 2: U 0, MVR universes start at 1",
-                    "row 3: Y '' is not a number",
-                    "row 3: Z 'nan' is not a number",
-                    "row 3: U 0, MVR universes start at 1",
-                    "row 4: Z 'inf' is not a number",
-                ],
-            ),
-        )
 
 
 class TestXml(unittest.TestCase):
@@ -172,32 +146,46 @@ class TestExport(unittest.TestCase):
     def test_export_ok(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            csv = d / "p.csv"
-            csv.write_bytes(OK)
-            target = d / "out.mvr"
-            result = export_mvr(csv, target, "0.1.3")
+            result = export_mvr(P(OK), d / "out.mvr", "0.1.3")
             self.assertEqual(
-                (result.name, result.chips, result.universes, result.errors, result.error_count),
-                ("out.mvr", 3, 2, (), 0),
+                (
+                    result.name,
+                    result.chips,
+                    result.universes,
+                    result.errors,
+                    result.error_count,
+                    result.replaced,
+                ),
+                ("out.mvr", 3, 2, (), 0, False),
             )
-            self.assertEqual(target.read_bytes(), mvr_bytes(POINTS, "p", "0.1.3"))
-            self.assertEqual(sorted(p.name for p in d.iterdir()), ["out.mvr", "p.csv"])
+            self.assertEqual((d / "out.mvr").read_bytes(), mvr_bytes(POINTS, "p", "0.1.3"))
+            self.assertEqual(sorted(p.name for p in d.iterdir()), ["out.mvr"])
             self.assertEqual(
                 mvr_log_lines(result),
                 ["saved: out.mvr (MVR 1.5): 3 chips, 2 universes"],
             )
 
-    def test_export_errors(self):
+    def test_export_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            csv = d / "p.csv"
-            csv.write_bytes(f"{H}\n1,a,0,0,1,1\n2,0,0,b,1,5\n".encode())
             target = d / "out.mvr"
-            result = export_mvr(csv, target, "0.1.3")
-            self.assertEqual(result.chips, 0)
-            self.assertEqual(result.universes, 0)
-            self.assertEqual(result.error_count, 2)
-            self.assertFalse(target.exists())
+            target.write_bytes(b"old")
+            result = export_mvr(P(OK), target, "0.1.3")
+            self.assertTrue(result.replaced)
+            self.assertEqual(target.read_bytes(), mvr_bytes(POINTS, "p", "0.1.3"))
+            self.assertEqual(
+                mvr_log_lines(result),
+                ["saved: out.mvr (MVR 1.5, replaced): 3 chips, 2 universes"],
+            )
+
+    def test_export_mvr_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            result = export_mvr(
+                P(f"{H}\n1,a,0,0,1,1\n2,0,0,b,1,5\n".encode()), d / "out.mvr", "0.1.3"
+            )
+            self.assertEqual((result.chips, result.universes, result.error_count), (0, 0, 2))
+            self.assertFalse((d / "out.mvr").exists())
             self.assertEqual(
                 mvr_log_lines(result),
                 [
@@ -207,35 +195,61 @@ class TestExport(unittest.TestCase):
                 ],
             )
 
+    def test_export_patch_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            result = export_mvr(P(f"{H}\n2,0,0,0,1,1\n".encode()), d / "out.mvr", "0.1.3")
+            self.assertEqual(result.errors, ("patch: row 2: CHIP_ID 2, expected 1",))
+            self.assertEqual(result.error_count, 1)
+            self.assertFalse((d / "out.mvr").exists())
+
     def test_error_cap(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            csv = d / "p.csv"
             rows = "".join(f"{i},a,0,0,1,{4 * i - 3}\n" for i in range(1, 53))
-            csv.write_bytes((H + "\n" + rows).encode())
-            result = export_mvr(csv, d / "out.mvr", "0.1.3")
+            result = export_mvr(P((H + "\n" + rows).encode()), d / "out.mvr", "0.1.3")
             self.assertEqual(result.error_count, 52)
             self.assertEqual(len(result.errors), 50)
             lines = mvr_log_lines(result)
             self.assertEqual(len(lines), 52)
             self.assertEqual(lines[-1], "error: mvr: 2 more not shown")
 
-    def test_missing_csv(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            d = Path(tmp)
-            result = export_mvr(d / "missing.csv", d / "out.mvr", "0.1.3")
-            self.assertEqual(result.error_count, 1)
-            self.assertTrue(result.errors[0].startswith("cannot read file: "))
-
     def test_cannot_write(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            csv = d / "p.csv"
-            csv.write_bytes(OK)
-            result = export_mvr(csv, d / "no" / "out.mvr", "0.1.3")
+            result = export_mvr(P(OK), d / "no" / "out.mvr", "0.1.3")
             self.assertEqual(result.error_count, 1)
             self.assertTrue(result.errors[0].startswith("cannot write file: "))
-            self.assertEqual(sorted(p.name for p in d.iterdir()), ["p.csv"])
+            self.assertEqual(list(d.iterdir()), [])
+
+
+class TestTargetAndStatus(unittest.TestCase):
+    def test_mvr_target(self):
+        self.assertIsNone(mvr_target("", ""))
+        self.assertIsNone(mvr_target("D:/mvr", "  "))
+        self.assertEqual(mvr_target("", "C:/shows/crystal.csv"), Path("C:/shows/crystal.mvr"))
+        self.assertEqual(
+            mvr_target(" D:/mvr ", "C:/shows/crystal.csv"), Path("D:/mvr/crystal.mvr")
+        )
+
+    def test_mvr_file_text(self):
+        self.assertEqual(mvr_file_text("", ""), "-")
+        self.assertEqual(
+            mvr_file_text("", "C:/shows/crystal.csv"), "crystal.mvr (next to the patch CSV)"
+        )
+        self.assertEqual(mvr_file_text("D:/mvr", "C:/shows/crystal.csv"), "crystal.mvr")
+
+    def test_mvr_status(self):
+        self.assertEqual(mvr_status(None), ("Link a patch CSV first", "normal"))
+        self.assertEqual(
+            mvr_status(P(f"{H}\n2,0,0,0,1,1\n".encode())),
+            ("Fix the patch CSV errors first", "error"),
+        )
+        self.assertEqual(
+            mvr_status(P(f"{H}\n1,a,0,0,1,1\n2,0,0,b,1,5\n".encode())),
+            ("Blocked: 2 error(s) in X/Y/Z/U, see log", "error"),
+        )
+        self.assertEqual(mvr_status(P(OK)), ("Ready: 3 chips, 2 universes", "ok"))
 
 
 if __name__ == "__main__":

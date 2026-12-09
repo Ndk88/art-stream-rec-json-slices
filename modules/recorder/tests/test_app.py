@@ -334,15 +334,29 @@ class PatchAppTests(unittest.TestCase):
         lines = self.log()
         index = lines.index("patch CSV changed on disk, reloaded")
         self.assertEqual(
-            lines[index + 1], "patch p.csv: 1 chips, 1 universes (U1), 1 chips/universe"
-        )
-        self.assertEqual(
-            lines[-2:],
+            lines[index + 1:],
             [
+                "patch p.csv: 1 chips, 1 universes (U1), 1 chips/universe",
+                "patch: U1: 1 chips, C1-C4",
+                "warning: mvr export blocked: 1 error(s) in X/Y/Z/U",
+                "warning: mvr: row 2: X 'a' is not a number",
                 "error: mvr p.mvr not saved: 1 error(s)",
                 "error: mvr: row 2: X 'a' is not a number",
             ],
         )
+
+    def test_export_mvr_replaced(self) -> None:
+        target = self.dir / "p.mvr"
+        self.assertTrue(self.app.export_mvr(target))
+        self.assertTrue(self.app.export_mvr(target))
+        self.assertEqual(
+            self.log()[-1], "saved: p.mvr (MVR 1.5, replaced): 3 chips, 2 universes"
+        )
+
+    def test_xyz_errors_do_not_block_recording(self) -> None:
+        self.patch_csv.write_bytes(b"CHIP_ID,X,Y,Z,U,C\n1,a,0,0,1,1\n")
+        self.assertTrue(self.app.start_server())
+        self.assertIn("warning: mvr export blocked: 1 error(s) in X/Y/Z/U", self.log())
 
 
 if __name__ == "__main__":

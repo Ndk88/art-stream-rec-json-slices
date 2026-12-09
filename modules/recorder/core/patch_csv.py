@@ -7,7 +7,8 @@ Messages are part of the API (lower case; the form capitalizes the first letter)
 import csv
 import hashlib
 import io
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from common.format import Layout, layout_from_struct
@@ -19,6 +20,19 @@ INT_COLUMNS: dict[str, int] = {"CHIP_ID": 0, "U": 4, "C": 5}  # column name -> i
 MAX_PATCH_ERRORS: int = 50  # errors kept in PatchResult.errors (the count keeps all)
 MAX_PATCH_CHIPS: int = 100000  # same limit as the "chips" field
 MAX_LISTED_UNIVERSES: int = 10  # in the "universes not used" warning
+XYZ_COLUMNS: dict[str, int] = {"X": 1, "Y": 2, "Z": 3}  # column name -> index
+
+
+@dataclass(frozen=True, slots=True)
+class ChipPoint:
+    """One chip of the patch CSV with its 3D position and DMX address."""
+
+    chip_id: int
+    x: float
+    y: float
+    z: float
+    universe: int  # CSV U = Art-Net port-address = MVR universe
+    channel: int  # CSV C, 1-based
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +45,9 @@ class PatchResult:
     errors: tuple[str, ...]  # the first MAX_PATCH_ERRORS errors, in file order
     error_count: int  # all errors found
     warnings: tuple[str, ...]
+    points: tuple[ChipPoint, ...] = ()  # all chips; () on errors or MVR errors
+    mvr_errors: tuple[str, ...] = ()  # the first MAX_PATCH_ERRORS X/Y/Z/U errors (block MVR only)
+    mvr_error_count: int = 0  # all X/Y/Z/U errors
 
 
 def _result(
@@ -54,6 +71,40 @@ def csv_rows(text: str) -> list[list[str]]:
     first = lines[0] if lines else ""
     delimiter = ";" if first.count(";") > first.count(",") else ","
     return list(csv.reader(io.StringIO(text), delimiter=delimiter))
+
+
+def chip_points(rows: list[list[str]]) -> tuple[list[ChipPoint], list[str]]:
+    """X/Y/Z and universe checks of the chip rows (for the MVR export); never raises.
+
+    Assumes parse_patch already accepted the rows (CHIP_ID/U/C are integers).
+    Returns (points, []) or ([], errors) with all errors.
+    """
+    points: list[ChipPoint] = []
+    errors: list[str] = []
+    for row_number, row in enumerate(rows[1:], start=2):
+        if all(cell.strip() == "" for cell in row):
+            continue
+        xyz: dict[str, float | None] = {}
+        for column, position in XYZ_COLUMNS.items():
+            stripped = row[position].strip()
+            try:
+                value = float(stripped.replace(",", "."))
+            except ValueError:
+                value = float("nan")
+            if not math.isfinite(value):
+                value = None
+                errors.append(f"row {row_number}: {column} '{stripped}' is not a number")
+            xyz[column] = value
+        u = int(row[4].strip())
+        if u < 1:
+            errors.append(f"row {row_number}: U {u}, MVR universes start at 1")
+        if None not in xyz.values() and u >= 1:
+            points.append(
+                ChipPoint(int(row[0].strip()), xyz["X"], xyz["Y"], xyz["Z"], u, int(row[5].strip()))
+            )
+    if errors:
+        return [], errors
+    return points, []
 
 
 def parse_patch(data: bytes, name: str) -> PatchResult:
@@ -158,7 +209,14 @@ def parse_patch(data: bytes, name: str) -> PatchResult:
             text = ", ".join(names)
         warnings.append(f"universes not used: {text}")
     layout = layout_from_struct([(u, c, count) for u, c, count in struct], name, sha)
-    return _result(name, sha, [], warnings, layout)
+    # 7. X/Y/Z for the MVR export (block the export only, never the layout)
+    points, mvr_errors = chip_points(rows)
+    return replace(
+        _result(name, sha, [], warnings, layout),
+        points=tuple(points),
+        mvr_errors=tuple(mvr_errors[:MAX_PATCH_ERRORS]),
+        mvr_error_count=len(mvr_errors),
+    )
 
 
 def read_patch(path: Path) -> PatchResult:
@@ -220,4 +278,13 @@ def patch_log_lines(result: PatchResult) -> list[str]:
                 f"error: patch: {result.error_count - len(result.errors)} more not shown"
             )
     lines.extend(f"warning: patch: {w}" for w in result.warnings)
+    if result.mvr_error_count:
+        lines.append(
+            f"warning: mvr export blocked: {result.mvr_error_count} error(s) in X/Y/Z/U"
+        )
+        lines.extend(f"warning: mvr: {e}" for e in result.mvr_errors)
+        if result.mvr_error_count > len(result.mvr_errors):
+            lines.append(
+                f"warning: mvr: {result.mvr_error_count - len(result.mvr_errors)} more not shown"
+            )
     return lines

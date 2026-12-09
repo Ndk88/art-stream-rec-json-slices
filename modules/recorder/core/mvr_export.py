@@ -5,7 +5,6 @@ Messages are part of the API: write them exactly.
 """
 
 import io
-import math
 import os
 import uuid
 import xml.etree.ElementTree as ET
@@ -13,7 +12,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from recorder.core.patch_csv import MAX_PATCH_ERRORS, csv_rows, parse_patch
+from recorder.core.patch_csv import MAX_PATCH_ERRORS, ChipPoint, PatchResult
 
 # --- constants -------------------------------------------------------------
 
@@ -34,20 +33,7 @@ CHANNELS: tuple[tuple[str, str], ...] = (  # (GDTF attribute, channel function n
 )
 UUID_NAMESPACE: uuid.UUID = uuid.UUID("6f1c3a52-6b1e-4b6e-9a43-2b9d1d7f0a11")
 IDENTITY_POSITION: str = "{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}"
-XYZ_COLUMNS: dict[str, int] = {"X": 1, "Y": 2, "Z": 3}  # column name -> index
 ZIP_DATE_TIME: tuple[int, ...] = (1980, 1, 1, 0, 0, 0)  # fixed entry time: same CSV, same bytes
-
-
-@dataclass(frozen=True, slots=True)
-class ChipPoint:
-    """One chip of the patch CSV with its 3D position and DMX address."""
-
-    chip_id: int
-    x: float
-    y: float
-    z: float
-    universe: int  # CSV U = Art-Net port-address = MVR universe
-    channel: int  # CSV C, 1-based
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +45,7 @@ class MvrResult:
     universes: int  # 0 on errors
     errors: tuple[str, ...]  # the first MAX_PATCH_ERRORS (from patch_csv) errors
     error_count: int  # all errors
+    replaced: bool = False  # an existing target was overwritten
 
 
 # --- helpers (pure) ---------------------------------------------------------
@@ -72,44 +59,6 @@ def make_uuid(*parts: object) -> str:
 def absolute_address(universe: int, channel: int) -> int:
     """MVR absolute address: (universe - 1) * 512 + channel (U1 C1 -> 1, U2 C1 -> 513)."""
     return (universe - 1) * 512 + channel
-
-
-def chip_points(data: bytes, name: str) -> tuple[list[ChipPoint], list[str]]:
-    """Read the chip points of a patch CSV; never raises.
-
-    Returns (points, []) or ([], errors) with all errors: the patch errors of
-    parse_patch (prefixed 'patch: ') or the X/Y/Z and universe errors of the rows.
-    """
-    patch = parse_patch(data, name)
-    if patch.layout is None:
-        return [], [f"patch: {e}" for e in patch.errors]
-    rows = csv_rows(data.decode("utf-8-sig"))
-    points: list[ChipPoint] = []
-    errors: list[str] = []
-    for row_number, row in enumerate(rows[1:], start=2):
-        if all(cell.strip() == "" for cell in row):
-            continue
-        xyz: dict[str, float | None] = {}
-        for column, position in XYZ_COLUMNS.items():
-            stripped = row[position].strip()
-            try:
-                value = float(stripped.replace(",", "."))
-            except ValueError:
-                value = float("nan")
-            if not math.isfinite(value):
-                value = None
-                errors.append(f"row {row_number}: {column} '{stripped}' is not a number")
-            xyz[column] = value
-        u = int(row[4].strip())
-        if u < 1:
-            errors.append(f"row {row_number}: U {u}, MVR universes start at 1")
-        if None not in xyz.values() and u >= 1:
-            points.append(
-                ChipPoint(int(row[0].strip()), xyz["X"], xyz["Y"], xyz["Z"], u, int(row[5].strip()))
-            )
-    if errors:
-        return [], errors
-    return points, []
 
 
 # --- XML and zip builders (pure) --------------------------------------------
@@ -298,39 +247,74 @@ def mvr_bytes(points: list[ChipPoint], stem: str, provider_version: str) -> byte
 # --- file export -------------------------------------------------------------
 
 
-def export_mvr(csv_path: Path, target: Path, provider_version: str) -> MvrResult:
-    """Write the patch CSV as an MVR file; never raises.
+def mvr_target(mvr_dir: str, csv_path: str) -> Path | None:
+    """Target .mvr path: in the MVR folder, or next to the patch CSV; None without a CSV."""
+    if csv_path.strip() == "":
+        return None
+    folder = Path(mvr_dir.strip()) if mvr_dir.strip() else Path(csv_path).parent
+    return folder / (Path(csv_path).stem + ".mvr")
 
-    The target is written atomically (name + '.tmp', then os.replace); an
-    existing target is replaced. No file is left behind on errors.
+
+def mvr_file_text(mvr_dir: str, csv_path: str) -> str:
+    """Short text for the MVR file row of the form ('-' without a CSV)."""
+    target = mvr_target(mvr_dir, csv_path)
+    if target is None:
+        return "-"
+    name = target.name
+    if mvr_dir.strip() == "":
+        return f"{name} (next to the patch CSV)"
+    return name
+
+
+def mvr_status(patch: PatchResult | None) -> tuple[str, str]:
+    """(text, kind) for the MVR status label of the form."""
+    if patch is None:
+        return ("Link a patch CSV first", "normal")
+    if patch.layout is None:
+        return ("Fix the patch CSV errors first", "error")
+    if patch.mvr_error_count:
+        return (f"Blocked: {patch.mvr_error_count} error(s) in X/Y/Z/U, see log", "error")
+    return (
+        f"Ready: {patch.layout.chips} chips, {patch.layout.universes} universes",
+        "ok",
+    )
+
+
+def export_mvr(patch: PatchResult, target: Path, provider_version: str) -> MvrResult:
+    """Write the loaded patch as an MVR file; never raises.
+
+    The CSV is not read here (the app reloads the patch first). The target is
+    written atomically (name + '.tmp', then os.replace); an existing target is
+    replaced and reported in MvrResult.replaced. No file is left behind on errors.
     """
-
-    def failed(errors: list[str]) -> MvrResult:
-        return MvrResult(target.name, 0, 0, tuple(errors[:MAX_PATCH_ERRORS]), len(errors))
-
-    try:
-        data = csv_path.read_bytes()
-    except OSError as exc:
-        return failed([f"cannot read file: {exc.strerror or exc}"])
-    points, errors = chip_points(data, csv_path.name)
-    if errors:
-        return failed(errors)
+    if patch.layout is None:
+        return MvrResult(
+            target.name, 0, 0, tuple(f"patch: {e}" for e in patch.errors), patch.error_count
+        )
+    if patch.mvr_error_count:
+        return MvrResult(target.name, 0, 0, patch.mvr_errors, patch.mvr_error_count)
+    replaced = target.exists()
     temp = target.with_name(target.name + ".tmp")
     try:
-        temp.write_bytes(mvr_bytes(points, csv_path.stem, provider_version))
+        temp.write_bytes(
+            mvr_bytes(list(patch.points), Path(patch.name).stem, provider_version)
+        )
         os.replace(temp, target)
     except OSError as exc:
         temp.unlink(missing_ok=True)
-        return failed([f"cannot write file: {exc.strerror or exc}"])
-    universes = len({point.universe for point in points})
-    return MvrResult(target.name, len(points), universes, (), 0)
+        return MvrResult(target.name, 0, 0, (f"cannot write file: {exc.strerror or exc}",), 1)
+    universes = len({point.universe for point in patch.points})
+    return MvrResult(target.name, len(patch.points), universes, (), 0, replaced)
 
 
 def mvr_log_lines(result: MvrResult) -> list[str]:
     """Full log lines for the status view (saved line, or errors)."""
     if not result.errors:
+        version = f"MVR {MVR_VERSION_TEXT}"
+        if result.replaced:
+            version += ", replaced"
         return [
-            f"saved: {result.name} (MVR {MVR_VERSION_TEXT}): "
+            f"saved: {result.name} ({version}): "
             f"{result.chips} chips, {result.universes} universes"
         ]
     lines = [f"error: mvr {result.name} not saved: {result.error_count} error(s)"]

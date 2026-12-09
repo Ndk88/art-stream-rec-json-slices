@@ -146,11 +146,13 @@ class RecorderApp:
             self.worker.start_record()
 
     def export_mvr(self, target: Path) -> bool:
-        """Write the linked patch CSV as an MVR file to target; log the result."""
+        """Write the linked patch as an MVR file to target; log the result."""
         if self.form.reload_patch():
             self.status_view.log("patch CSV changed on disk, reloaded")
             self._log_patch(self.form.patch)
-        result = export_mvr(Path(self.form.patch_path), target, RECORDER_VERSION)
+        if self.form.patch is None:
+            return False
+        result = export_mvr(self.form.patch, target, RECORDER_VERSION)
         for line in mvr_log_lines(result):
             self.status_view.log(line)
         return not result.errors

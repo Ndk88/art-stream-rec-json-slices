@@ -44,6 +44,7 @@ DEFAULTS: dict[str, str] = {
     "output_dir": "",
     "compression": DEFAULT_COMPRESSION,
     "patch_csv": "",   # patch CSV path; "" = manual mapping
+    "mvr_dir": "",   # MVR export folder; "" = next to the patch CSV
 }
 REQUIRED_TEXT_KEYS: tuple[str, ...] = ("installation_name", "chips_tag", "sequence_name")
 TEXT_KEYS: tuple[str, ...] = REQUIRED_TEXT_KEYS + ("developer_notes",)
