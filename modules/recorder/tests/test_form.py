@@ -23,6 +23,7 @@ from recorder.ui.form import (
 OK = b"CHIP_ID,X,Y,Z,U,C\n1,0,0,0,1,1\n2,0,0,0,1,5\n3,0,0,0,2,1\n"
 SAME = b"CHIP_ID,X,Y,Z,U,C\n1,0,0,0,1,1\n2,0,0,0,2,1\n"
 BAD = b"CHIP_ID,X,Y,Z,U,C\n2,0,0,0,1,1\n"
+XYZ_BAD = b"CHIP_ID,X,Y,Z,U,C\n1,a,0,0,1,1\n"
 MAP: tuple[str, ...] = ("chips", "start_universe", "start_channel", "chips_per_universe")
 
 
@@ -192,7 +193,8 @@ class TestFormPanel(unittest.TestCase):
         frames = [c for c in self.form.winfo_children() if isinstance(c, ttk.LabelFrame)]
         self.assertEqual(
             [str(c.cget("text")) for c in frames],
-            ["Sequence (Show)", "Input Mapping", "Network", "Post-processing", "Output"],
+            ["Sequence (Show)", "Input Mapping", "MVR", "Network",
+             "Post-processing", "Output"],
         )
 
     def test_sequence_rows(self) -> None:
@@ -410,49 +412,79 @@ class TestExportMvr(unittest.TestCase):
         button = self.form.export_button
         return str(button.cget("state")), str(button.cget("cursor"))
 
+    def tip(self) -> tuple[str, str]:
+        """(text, style) of the MVR status tip."""
+        return (str(self.form.mvr_tip.cget("text")), str(self.form.mvr_tip.cget("style")))
+
     def test_text(self) -> None:
         self.assertEqual(EXPORT_MVR_TEXT, "Export MVR (1.5)")
         self.assertEqual(str(self.form.export_button.cget("text")), EXPORT_MVR_TEXT)
 
     def test_state(self) -> None:
         self.assertEqual(self.state(), ("disabled", ""))
+        self.assertEqual(self.tip(), ("Link a patch CSV first", TIP_STYLE))
         self.form.vars["patch_csv"].set(str(self.path))
         self.assertEqual(self.form.patch_path, str(self.path))
         self.assertEqual(self.state(), ("normal", POINTER))
+        self.assertEqual(self.tip(), ("Ready: 3 chips, 2 universes", TIP_OK_STYLE))
         self.form.set_locked(True)
         self.assertEqual(self.state(), ("disabled", ""))
         self.form.set_locked(False)
         self.assertEqual(self.state(), ("normal", POINTER))
+        self.path.write_bytes(XYZ_BAD)
+        self.assertTrue(self.form.reload_patch())
+        self.assertEqual(self.state(), ("disabled", ""))
+        self.assertEqual(self.tip(), ("Blocked: 1 error(s) in X/Y/Z/U, see log",
+                                      TIP_ERROR_STYLE))
+        self.assertEqual(str(self.form.tip_labels["patch_csv"].cget("style")),
+                         TIP_OK_STYLE)
         self.path.write_bytes(BAD)
         self.assertTrue(self.form.reload_patch())
         self.assertEqual(self.state(), ("disabled", ""))
+        self.assertEqual(self.tip(), ("Fix the patch CSV errors first", TIP_ERROR_STYLE))
         self.form._unlink_patch()
         self.assertEqual(self.form.patch_path, "")
         self.assertEqual(self.state(), ("disabled", ""))
 
-    def test_export_dialog(self) -> None:
+    def test_mvr_block(self) -> None:
+        b = block(self.form, "MVR")
+        labels = [w for w in b.winfo_children()
+                  if isinstance(w, ttk.Label) and int(str(w.grid_info()["column"])) == 0]
+        labels.sort(key=lambda w: int(str(w.grid_info()["row"])))
+        self.assertEqual([str(w.cget("text")) for w in labels],
+                         ["MVR Folder", "MVR File"])
+        self.assertEqual(self.form.mvr_file_var.get(), "-")
         self.form.vars["patch_csv"].set(str(self.path))
-        folder = self.path.parent
-        calls: list[dict[str, object]] = []
-        results = [str(folder / "x.mvr"), ""]
-        original = filedialog.asksaveasfilename
+        self.assertEqual(self.form.mvr_file_var.get(), "p.mvr (next to the patch CSV)")
+        self.form.vars["mvr_dir"].set("D:/mvr")
+        self.assertEqual(self.form.mvr_file_var.get(), "p.mvr")
+        self.assertEqual(self.form.get_values()["mvr_dir"], "D:/mvr")
+        self.form.set_locked(True)
+        self.assertEqual(str(self.form.entries["mvr_dir"].cget("state")), "disabled")
+        self.assertEqual(str(self.form._mvr_browse_button.cget("state")), "disabled")
+
+    def test_export_target(self) -> None:
+        self.form.vars["patch_csv"].set(str(self.path))
+        self.form._export_mvr()
+        out = Path(self.tmp.name) / "out"
+        self.form.vars["mvr_dir"].set(str(out))
+        self.form._export_mvr()
+        self.assertEqual(self.exports, [self.path.parent / "p.mvr", out / "p.mvr"])
+
+    def test_browse_mvr(self) -> None:
+        results = ["D:/mvr", ""]
+        original = filedialog.askdirectory
 
         def fake(**kwargs: object) -> str:
-            calls.append(kwargs)
             return results.pop(0)
 
         try:
-            filedialog.asksaveasfilename = fake
-            self.form._export_mvr()
-            self.form._export_mvr()
+            filedialog.askdirectory = fake
+            self.form._browse_mvr()
+            self.form._browse_mvr()
         finally:
-            filedialog.asksaveasfilename = original
-        self.assertEqual(self.exports, [folder / "x.mvr"])
-        first = calls[0]
-        self.assertEqual(first["initialfile"], "p.mvr")
-        self.assertEqual(first["initialdir"], str(folder))
-        self.assertEqual(first["defaultextension"], ".mvr")
-        self.assertEqual(first["filetypes"], (("MVR files", "*.mvr"),))
+            filedialog.askdirectory = original
+        self.assertEqual(self.form.vars["mvr_dir"].get(), "D:/mvr")
 
 
 class TestCapitalize(unittest.TestCase):

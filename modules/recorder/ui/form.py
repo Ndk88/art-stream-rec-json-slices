@@ -21,7 +21,12 @@ from recorder.core.fields import (
     summary_line,
     validate_form,
 )
-from recorder.core.mvr_export import MVR_VERSION_TEXT
+from recorder.core.mvr_export import (
+    MVR_VERSION_TEXT,
+    mvr_file_text,
+    mvr_status,
+    mvr_target,
+)
 from recorder.core.patch_csv import PatchResult, patch_tip, read_patch
 from recorder.core.tips import field_tip, output_file_name
 from recorder.core.writer import COMPRESSION_LABELS, COMPRESSION_METHODS
@@ -37,6 +42,11 @@ SUMMARY_WRAP: int = 700
 TIP_STYLE: str = "Tip.TLabel"
 TIP_ERROR_STYLE: str = "TipError.TLabel"
 TIP_OK_STYLE: str = "TipOk.TLabel"     # tip background, foreground OK_COLOR
+TIP_STYLES: dict[str, str] = {
+    "normal": TIP_STYLE,
+    "error": TIP_ERROR_STYLE,
+    "ok": TIP_OK_STYLE,
+}
 OK_COLOR: str = "#2e7d32"
 TIP_BACKGROUND: str = "#e6e8ef"
 TIP_COLOR: str = "#455a64"
@@ -45,12 +55,12 @@ COMPRESSION_TITLE: str = "Compression Method"
 SEQUENCE_TITLE: str = "Sequence (Show)"
 NETWORK_TITLE: str = "Network"
 MAPPING_TITLE: str = "Input Mapping"
+MVR_TITLE: str = "MVR"
 PATCH_LABEL: str = "Patch CSV"
 PATCH_FILETYPES: tuple[tuple[str, str], ...] = (("CSV files", "*.csv"),)
 FROM_PATCH: str = "from CSV"           # shown in a mapping entry without a CSV value
 FROM_PATCH_TIP: str = "From the patch CSV"
 EXPORT_MVR_TEXT: str = f"Export MVR ({MVR_VERSION_TEXT})"      # "Export MVR (1.5)"
-MVR_FILETYPES: tuple[tuple[str, str], ...] = (("MVR files", "*.mvr"),)
 SECTIONS = (  # (title, ((key, label, kind), ...)), in this order
     (
         SEQUENCE_TITLE,
@@ -119,6 +129,7 @@ class FormPanel(ttk.Frame):
         self.tip_labels: dict[str, ttk.Label] = {}
         self.summary_var = tk.StringVar(self, value="")
         self.output_name_var = tk.StringVar(self, value="")
+        self.mvr_file_var = tk.StringVar(self, value="")
         self.fps_choice = tk.StringVar(self, value=FPS_PRESETS[-1])
         self.locked: bool = False
         self.on_change: Callable[[], None] | None = None
@@ -151,7 +162,7 @@ class FormPanel(ttk.Frame):
         """Create the layout blocks, top to bottom."""
         for title, fields in SECTIONS:
             block = self._block(title)
-            offset = 3 if title == MAPPING_TITLE else 0
+            offset = 2 if title == MAPPING_TITLE else 0
             if offset:
                 self._build_patch_rows(block)
             for row, (key, label, kind) in enumerate(fields):
@@ -170,6 +181,8 @@ class FormPanel(ttk.Frame):
                     "Wait for complete source frames",
                 )
                 self.server_slot = self._slot(block, len(fields) + 1)
+            elif title == MAPPING_TITLE:
+                self._build_mvr_block()
         self._build_post_processing()
         self._build_output_folder()
         self.summary_label = ttk.Label(
@@ -227,7 +240,7 @@ class FormPanel(ttk.Frame):
         self._tip(block, row, key)
 
     def _build_patch_rows(self, block: ttk.LabelFrame) -> None:
-        """Patch CSV row (row 0), Browse/Unlink (row 1) and Export MVR (row 2)."""
+        """Patch CSV row (row 0) and the Browse/Unlink row (row 1)."""
         self._label(block, 0, PATCH_LABEL)
         entry = ttk.Entry(
             block,
@@ -248,10 +261,30 @@ class FormPanel(ttk.Frame):
             button = ttk.Button(box, text=text, command=command, cursor=POINTER)
             button.pack(side="left", padx=(0, 6))
             self._patch_buttons.append(button)
+
+    def _build_mvr_block(self) -> None:
+        """MVR block: folder row, file name, Export MVR button and the status tip."""
+        block = self._block(MVR_TITLE)
+        self._label(block, 0, "MVR Folder")
+        entry = ttk.Entry(
+            block, textvariable=self.vars["mvr_dir"], width=ENTRY_WIDTH
+        )
+        entry.grid(row=0, column=1, sticky="we", pady=1)
+        self.entries["mvr_dir"] = entry
+        self._mvr_browse_button = ttk.Button(
+            block, text="Browse...", command=self._browse_mvr, cursor=POINTER
+        )
+        self._mvr_browse_button.grid(row=0, column=2, sticky="w", padx=(8, 0))
+        self._label(block, 1, "MVR File")
+        ttk.Label(block, textvariable=self.mvr_file_var).grid(
+            row=1, column=1, columnspan=2, sticky="w"
+        )
         self.export_button = ttk.Button(
             block, text=EXPORT_MVR_TEXT, command=self._export_mvr, cursor=POINTER
         )
-        self.export_button.grid(row=2, column=1, sticky="w", pady=(0, 2))
+        self.export_button.grid(row=2, column=1, sticky="we", pady=(4, 2))
+        self.mvr_tip = ttk.Label(block, style=TIP_STYLE, anchor="w")
+        self.mvr_tip.grid(row=2, column=2, sticky="we", padx=(8, 0), pady=(4, 2))
 
     def _slot(self, block: ttk.LabelFrame, row: int) -> ttk.Frame:
         """An empty frame at the bottom of the block; the app puts its buttons in it."""
@@ -386,18 +419,17 @@ class FormPanel(ttk.Frame):
         """The path of the linked patch CSV ("" in manual mode)."""
         return self._patch_path
 
+    def _browse_mvr(self) -> None:
+        """Open the folder picker and store the chosen MVR folder."""
+        chosen = filedialog.askdirectory(parent=self)
+        if chosen:
+            self.vars["mvr_dir"].set(chosen)
+
     def _export_mvr(self) -> None:
-        """Open the save dialog and hand the chosen target to on_export."""
-        source = Path(self._patch_path)
-        chosen = filedialog.asksaveasfilename(
-            parent=self,
-            defaultextension=".mvr",
-            filetypes=MVR_FILETYPES,
-            initialdir=str(source.parent),
-            initialfile=source.stem + ".mvr",
-        )
-        if chosen and self.on_export is not None:
-            self.on_export(Path(chosen))
+        """Hand the MVR target (folder + patch file name) to on_export; no dialog."""
+        target = mvr_target(self.vars["mvr_dir"].get(), self._patch_path)
+        if target is not None and self.on_export is not None:
+            self.on_export(target)
 
     def _apply_export_state(self) -> None:
         """Enable Export MVR only when unlocked and a valid patch is linked."""
@@ -405,6 +437,7 @@ class FormPanel(ttk.Frame):
             not self.locked
             and self.patch is not None
             and self.patch.layout is not None
+            and self.patch.mvr_error_count == 0
         )
         self.export_button.configure(
             state="normal" if enabled else "disabled",
@@ -504,6 +537,9 @@ class FormPanel(ttk.Frame):
             self.folder_error.grid_remove()
         self.output_name_var.set(output_file_name(values) or "-")
         self.summary_var.set(summary_line(values, self.patch))
+        self.mvr_file_var.set(mvr_file_text(values["mvr_dir"], self._patch_path))
+        text, kind = mvr_status(self.patch)
+        self.mvr_tip.configure(text=text, style=TIP_STYLES[kind])
         self._apply_export_state()
         return errors
 
@@ -518,6 +554,7 @@ class FormPanel(ttk.Frame):
             *self._radios,
             *self._compression_radios,
             self._browse_button,
+            self._mvr_browse_button,
             *self._patch_buttons,
         ):
             widget.configure(state=state, cursor="" if locked else POINTER)
