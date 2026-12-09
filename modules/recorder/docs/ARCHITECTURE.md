@@ -1800,9 +1800,12 @@ form.py ends at about 475 lines (369 now): keep it readable, report the count.
 - `_update_buttons`: `validate_form(self.form.get_values(), self.form.patch)`; a broken or
   missing patch keeps the server button grey.
 
-## 16. Release 0.1.3: Export MVR (R30 - R31)
+## 16. Release 0.1.3: Export MVR (R30 - R33)
 
 Approved by the user on 2026-12-08. Section 16 wins over sections 6 - 15 where they differ.
+16.5 - 16.6 (R32 - R33, approved 2026-12-09 after the first manual test) change 16.3 - 16.4:
+X/Y/Z are read when the CSV is loaded, and Export MVR moves into its own "MVR" block
+with a folder field instead of the save dialog.
 
 Goal: the user patches the UE DMX Library by hand today (one Fixture Patch per chip,
 fixture type `rgbw_chip`, mode "Mode", functions Red/Green/Blue/White). With a different
@@ -2031,3 +2034,108 @@ app.py:
   `result = export_mvr(Path(self.form.patch_path), target, RECORDER_VERSION)`, log every line
   of `mvr_log_lines(result)`, return `not result.errors`. Runs in the UI thread (15080 chips
   take under 1 s).
+
+### 16.5 X/Y/Z at load, export from the loaded patch (R32)
+
+User decision (2026-12-09): X/Y/Z are checked as soon as the CSV is loaded, not only at
+export. X/Y/Z do not matter for recording (15: "X, Y, Z are for UE only"), so their errors
+never block Start server: the patch tip stays green, the log shows them as orange
+warnings, and only Export MVR is blocked (its tip in the MVR block, 16.6).
+
+core/patch_csv.py:
+- `ChipPoint` (16.3) moves here, above `PatchResult`, unchanged. `XYZ_COLUMNS` moves here
+  too (after MAX_LISTED_UNIVERSES). mvr_export imports `ChipPoint` from patch_csv, so
+  `from recorder.core.mvr_export import ChipPoint` keeps working.
+- `PatchResult` gets three new fields at the end, with defaults (every existing
+  `PatchResult(...)`/`_result(...)` call stays as it is):
+  ```python
+  points: tuple[ChipPoint, ...] = ()   # all chips; () on errors or MVR errors
+  mvr_errors: tuple[str, ...] = ()     # the first MAX_PATCH_ERRORS X/Y/Z/U errors (block MVR only)
+  mvr_error_count: int = 0             # all X/Y/Z/U errors
+  ```
+- `chip_points` moves here from mvr_export (above `parse_patch`) and takes the rows:
+  `def chip_points(rows: list[list[str]]) -> tuple[list[ChipPoint], list[str]]`. Same
+  checks, messages and order as 16.3 step 2 (rows after the header, row number from 2,
+  all-blank rows skipped; X, Y, Z then `U < 1`); `(points, [])` or `([], all errors)`.
+  It assumes parse_patch already accepted the rows (CHIP_ID/U/C are integers).
+- `parse_patch` new step 7, only when there is a layout (after building it):
+  `points, mvr_errors = chip_points(rows)`; return the `_result(...)` of before, plus
+  `points=tuple(points)`, `mvr_errors=tuple(mvr_errors[:MAX_PATCH_ERRORS])`,
+  `mvr_error_count=len(mvr_errors)` (use `dataclasses.replace`). MVR errors never touch
+  `layout`, `errors`, `error_count` or `warnings`.
+- `patch_log_lines`: after the warning lines, if `mvr_error_count`:
+  `f"warning: mvr export blocked: {mvr_error_count} error(s) in X/Y/Z/U"`, then
+  `f"warning: mvr: {e}"` per kept error, then, if some were cut,
+  `f"warning: mvr: {mvr_error_count - len(mvr_errors)} more not shown"`.
+- `patch_tip` does not change (the MVR status has its own tip, 16.6).
+
+core/mvr_export.py:
+- delete `ChipPoint`, `XYZ_COLUMNS`, `chip_points` and the `math` import; import
+  `MAX_PATCH_ERRORS, ChipPoint, PatchResult` from `recorder.core.patch_csv`.
+- `MvrResult` new last field `replaced: bool = False` (an existing target was overwritten).
+- `export_mvr(patch: PatchResult, target: Path, provider_version: str) -> MvrResult`
+  (the CSV is no longer read here; the app reloads the patch first), never raises:
+  1. `patch.layout is None` -> `MvrResult(target.name, 0, 0, tuple(f"patch: {e}" ...), patch.error_count)`;
+  2. `patch.mvr_error_count` -> `MvrResult(target.name, 0, 0, patch.mvr_errors, patch.mvr_error_count)`;
+  3. `replaced = target.exists()`; write `mvr_bytes(list(patch.points), Path(patch.name).stem,
+     provider_version)` through the .tmp file as before; OSError -> one error
+     `f"cannot write file: {exc.strerror or exc}"` (error_count 1), no file left;
+  4. success: `MvrResult(target.name, chips, universes, (), 0, replaced)`.
+- new pure helpers:
+  ```python
+  def mvr_target(mvr_dir: str, csv_path: str) -> Path | None
+      # None if csv_path.strip() == ""; folder = Path(mvr_dir.strip()) if it is not "",
+      # else the CSV's folder; returns folder / (csv stem + ".mvr")
+  def mvr_file_text(mvr_dir: str, csv_path: str) -> str
+      # "-" without a CSV; f"{name} (next to the patch CSV)" when mvr_dir is blank; else name
+  def mvr_status(patch: PatchResult | None) -> tuple[str, str]   # (text, kind)
+      # None              -> ("Link a patch CSV first", "normal")
+      # layout is None    -> ("Fix the patch CSV errors first", "error")
+      # mvr_error_count   -> (f"Blocked: {n} error(s) in X/Y/Z/U, see log", "error")
+      # else              -> (f"Ready: {layout.chips} chips, {layout.universes} universes", "ok")
+  ```
+- `mvr_log_lines` success line with `replaced`:
+  `"saved: out.mvr (MVR 1.5, replaced): 3 chips, 2 universes"` (still starts with "saved:",
+  so it stays green). Error lines as before.
+
+core/fields.py: `DEFAULTS["mvr_dir"] = ""` (new last key; the MVR folder, "" = next to the
+patch CSV). Not validated: a bad folder shows up as "cannot write file" at export.
+settings.py needs no change (it keeps every DEFAULTS key).
+
+ui/app.py `export_mvr(target)`: after the reload, `if self.form.patch is None: return False`,
+then `export_mvr(self.form.patch, target, RECORDER_VERSION)` (the rest as before).
+
+### 16.6 MVR block in the form (R33)
+
+form.py — a new LabelFrame "MVR" right after Input Mapping (blocks top to bottom:
+Sequence (Show), Input Mapping, MVR, Network, Post-processing, Output). In `_build`, after
+the Input Mapping block is built: `self._build_mvr_block()`.
+
+Rows (like the Output block: Browse in column 2, no tip label in `tip_labels`):
+0. label "MVR Folder" | `ttk.Entry(textvariable=self.vars["mvr_dir"], width=ENTRY_WIDTH)`
+   kept in `self.entries["mvr_dir"]` (no typing filter) | "Browse..." button
+   `self._mvr_browse_button` (column 2, sticky "w", `padx=(8, 0)`, cursor POINTER) ->
+   `_browse_mvr`
+1. label "MVR File" | `ttk.Label(textvariable=self.mvr_file_var)` (columnspan 2, sticky "w")
+2. column 1: `self.export_button` (text EXPORT_MVR_TEXT, sticky "we", `pady=(4, 2)`) |
+   column 2: `self.mvr_tip` = `ttk.Label(block, style=TIP_STYLE, anchor="w")`
+   (sticky "we", `padx=(8, 0)`, `pady=(4, 2)`)
+
+The Export MVR button leaves the Input Mapping block (row 2 there is gone, the mapping
+field offset is 2 again, as in 15.3).
+
+Constants: `MVR_TITLE: str = "MVR"`,
+`TIP_STYLES: dict[str, str] = {"normal": TIP_STYLE, "error": TIP_ERROR_STYLE, "ok": TIP_OK_STYLE}`.
+`MVR_FILETYPES` is deleted (no save dialog any more). `self.mvr_file_var = tk.StringVar(self, value="")`
+(next to `output_name_var`).
+
+- `_browse_mvr`: `filedialog.askdirectory(parent=self)`; chosen -> `vars["mvr_dir"].set(chosen)`.
+- `_export_mvr`: `target = mvr_target(self.vars["mvr_dir"].get(), self._patch_path)`; if
+  target is not None and `on_export` is set -> `self.on_export(target)`. No dialog: an
+  existing file is overwritten (the log says "replaced").
+- `refresh`, before `_apply_export_state()`:
+  `mvr_file_var.set(mvr_file_text(values["mvr_dir"], self._patch_path))`;
+  `text, kind = mvr_status(self.patch)`; `mvr_tip.configure(text=text, style=TIP_STYLES[kind])`.
+- `_apply_export_state`: also requires `self.patch.mvr_error_count == 0`.
+- `set_locked`: `_mvr_browse_button` is in the widget list with `_browse_button` (state +
+  cursor); the `mvr_dir` entry is already handled by the entries loop.

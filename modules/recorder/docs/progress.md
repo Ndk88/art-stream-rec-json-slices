@@ -33,6 +33,8 @@
 | R29  | app: patch log, re-read at Start server      | done   |
 | R30  | core/mvr_export.py + csv_rows + tests        | done   |
 | R31  | form + app: Export MVR button, 0.1.3         | done   |
+| R32  | core: X/Y/Z at load, export from patch, mvr_dir | todo   |
+| R33  | form: MVR block (folder, file, export, tip)  | todo   |
 
 ## Notes
 
