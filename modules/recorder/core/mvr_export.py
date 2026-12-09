@@ -12,7 +12,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from recorder.core.patch_csv import MAX_PATCH_ERRORS, ChipPoint, PatchResult
+from recorder.core.patch_csv import ChipPoint, PatchResult
 
 # --- constants -------------------------------------------------------------
 

@@ -2071,7 +2071,7 @@ core/patch_csv.py:
 
 core/mvr_export.py:
 - delete `ChipPoint`, `XYZ_COLUMNS`, `chip_points` and the `math` import; import
-  `MAX_PATCH_ERRORS, ChipPoint, PatchResult` from `recorder.core.patch_csv`.
+  `ChipPoint, PatchResult` from `recorder.core.patch_csv` (MAX_PATCH_ERRORS is no longer needed here; removed in the review after R33).
 - `MvrResult` new last field `replaced: bool = False` (an existing target was overwritten).
 - `export_mvr(patch: PatchResult, target: Path, provider_version: str) -> MvrResult`
   (the CSV is no longer read here; the app reloads the patch first), never raises:
