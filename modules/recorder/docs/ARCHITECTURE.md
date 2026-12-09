@@ -22,6 +22,7 @@ modules/recorder/
     writer.py              R03  parts to disk, meta.json, zip
     fields.py              R04  form field rules: input filters, validation, RecordConfig
     patch_csv.py           R26  lighting patch CSV -> per-universe Layout, tips, log lines
+    mvr_export.py          R30  patch CSV -> MVR file (scene + generated GDTF) for UE
     tips.py                R15  tip texts next to the inputs, output file name
     settings.py            R05  settings.json load/save
     worker.py              R06  background thread: UDP receive, session, writer, status
@@ -42,7 +43,7 @@ shadow the package on import. `run_recorder.py` puts `modules/` at the front of 
 `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`.
 
 Dependency direction: `common` <- `core.assembler` <- `core.session` <- `core.writer`;
-`common` <- `core.patch_csv` <- `core.fields` <- `core.settings`; `core.fields` <- `core.tips`; `core.*` <- `core.worker` <- `ui.*` <- `run_recorder.py`.
+`common` <- `core.patch_csv` <- `core.fields` <- `core.settings`; `core.patch_csv` <- `core.mvr_export`; `core.fields` <- `core.tips`; `core.*` <- `core.worker` <- `ui.*` <- `run_recorder.py`.
 
 ## 3. Data flow
 
@@ -1798,3 +1799,232 @@ form.py ends at about 475 lines (369 now): keep it readable, report the count.
   built from the layout when the server starts, and the form is locked while it runs.)
 - `_update_buttons`: `validate_form(self.form.get_values(), self.form.patch)`; a broken or
   missing patch keeps the server button grey.
+
+## 16. Release 0.1.3: Export MVR (R30 - R31)
+
+Approved by the user on 2026-12-08. Section 16 wins over sections 6 - 15 where they differ.
+
+Goal: the user patches the UE DMX Library by hand today (one Fixture Patch per chip,
+fixture type `rgbw_chip`, mode "Mode", functions Red/Green/Blue/White). With a different
+chip count per universe that is slow and error-prone. The recorder already reads the patch
+CSV, so a button "Export MVR (1.5)" writes the same patch as an MVR file
+(DIN SPEC 15801, "My Virtual Rig"). UE: drag the .mvr into the Content Browser -> a DMX
+Library with one fixture type and one Fixture Patch per chip (address and position).
+
+Checked by the user in UE 5.6 with a prototype on 2026-12-08:
+- UE 5.6 reads MVR up to version 1.5 (a 1.6 file gives a "newer than supported" warning);
+- the generated GDTF attributes ColorAdd_R/G/B/W are mapped by UE to Red/Green/Blue/White;
+- patches land at U.C from the CSV (chip 1 = 1.1, chip 2 = 1.5, U2 starts at 2.1), uneven
+  universes are fine; 15080 chips (Pragatti) import in about 26 s;
+- every patch keeps its position in "Default Transform" (readable in Blueprint): UE takes
+  MVR millimetres and converts to cm (CSV / 10) and flips Y (right-handed -> left-handed).
+  The exporter writes X, Y, Z from the CSV 1:1; any scaling is done in UE.
+
+`RECORDER_VERSION = "0.1.3"`.
+
+### 16.1 MVR file content (exact)
+
+An .mvr file is a zip (ZIP_DEFLATED) with exactly two entries, in this order:
+1. `GeneralSceneDescription.xml` — the scene;
+2. `rgbw_chip.gdtf` — a GDTF fixture type, itself a zip (ZIP_DEFLATED) with one entry
+   `description.xml`.
+
+Both XML documents: `xml.etree.ElementTree`, `ET.indent(root)`, then
+`ET.tostring(root, encoding="UTF-8", xml_declaration=True)`. Attributes in the order given.
+
+Scene (`GeneralSceneDescription.xml`):
+```xml
+<GeneralSceneDescription verMajor="1" verMinor="5" provider="ArtStreamRecorder" providerVersion="{recorder version}">
+  <UserData />
+  <Scene>
+    <AUXData />
+    <Layers>
+      <Layer name="U{universe}" uuid="{make_uuid(stem, 'layer', universe)}">     one per universe, in CSV order
+        <ChildList>
+          <Fixture name="chip {chip_id}" uuid="{make_uuid(stem, 'fixture', universe, channel)}">   one per chip, in CSV order
+            <Matrix>{1,0,0}{0,1,0}{0,0,1}{x:.3f,y:.3f,z:.3f}</Matrix>
+            <GDTFSpec>rgbw_chip.gdtf</GDTFSpec>
+            <GDTFMode>Mode</GDTFMode>
+            <FixtureID>{chip_id}</FixtureID>
+            <FixtureIDNumeric>{chip_id}</FixtureIDNumeric>
+            <UnitNumber>0</UnitNumber>
+            <Addresses>
+              <Address break="0">{absolute_address(universe, channel)}</Address>
+            </Addresses>
+          </Fixture>
+```
+- `stem` = the CSV file name without extension (`Path.stem`); the UUIDs depend only on it
+  and on the address, so the same CSV always gives the same file (byte for byte).
+- Matrix example: x=0.5, y=-2, z=3 -> `{1,0,0}{0,1,0}{0,0,1}{0.500,-2.000,3.000}`.
+- FixtureID = CHIP_ID (the CSV check of 15.1 guarantees 1, 2, 3, ... in row order).
+
+GDTF (`description.xml`), fixed content (no input):
+```xml
+<GDTF DataVersion="1.1">
+  <FixtureType Name="rgbw_chip" ShortName="rgbw_chip" LongName="RGBW chip" Manufacturer="ArtStreamRecorder"
+               Description="4ch RGBW chip" FixtureTypeID="{make_uuid('fixture type', 'rgbw_chip')}" RefFT="" Thumbnail="">
+    <AttributeDefinitions>
+      <ActivationGroups />
+      <FeatureGroups>
+        <FeatureGroup Name="Color" Pretty="Color"><Feature Name="RGB" /></FeatureGroup>
+      </FeatureGroups>
+      <Attributes>
+        <Attribute Name="{attribute}" Pretty="{function}" Feature="Color.RGB" PhysicalUnit="ColorComponent" />   x4, CHANNELS order
+      </Attributes>
+    </AttributeDefinitions>
+    <Wheels />
+    <PhysicalDescriptions />
+    <Models><Model Name="Body" Length="0.01" Width="0.01" Height="0.01" PrimitiveType="Cube" /></Models>
+    <Geometries><Geometry Name="Body" Model="Body" Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}" /></Geometries>
+    <DMXModes>
+      <DMXMode Name="Mode" Geometry="Body">
+        <DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="{1..4}" InitialFunction="Body_{attribute}.{attribute}.{function}" Highlight="None" Geometry="Body">   x4
+            <LogicalChannel Attribute="{attribute}" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0">
+              <ChannelFunction Name="{function}" Attribute="{attribute}" OriginalAttribute="" DMXFrom="0/1" Default="0/1"
+                               PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0" />
+            </LogicalChannel>
+          </DMXChannel>
+        </DMXChannels>
+        <Relations />
+        <FTMacros />
+      </DMXMode>
+    </DMXModes>
+    <Revisions />
+    <FTPresets />
+    <Protocols />
+  </FixtureType>
+</GDTF>
+```
+
+### 16.2 core/patch_csv.py: csv_rows (R30)
+
+New public function, placed above `parse_patch`; `parse_patch` step 2 uses it (same result):
+```python
+def csv_rows(text: str) -> list[list[str]]:
+    """Split decoded CSV text into rows; delimiter ';' if the first line has more ';' than ','."""
+```
+First line = `text.splitlines()[0]`, or "" for empty text; then
+`list(csv.reader(io.StringIO(text), delimiter=delimiter))`.
+
+### 16.3 core/mvr_export.py (NEW, R30)
+
+Pure logic plus one file read and one file write: no tkinter, no printing. Messages are
+part of the API: write them exactly. Imports from recorder: only `core.patch_csv`.
+
+```python
+MVR_VERSION: tuple[int, int] = (1, 5)     # UE 5.6 reads MVR up to 1.5
+MVR_VERSION_TEXT: str = f"{MVR_VERSION[0]}.{MVR_VERSION[1]}"   # "1.5", shown on the button and in the log
+MVR_PROVIDER: str = "ArtStreamRecorder"
+MVR_SCENE_FILE: str = "GeneralSceneDescription.xml"
+GDTF_FILE: str = "rgbw_chip.gdtf"
+GDTF_DESCRIPTION_FILE: str = "description.xml"
+FIXTURE_TYPE: str = "rgbw_chip"
+DMX_MODE: str = "Mode"
+GEOMETRY: str = "Body"
+CHANNELS: tuple[tuple[str, str], ...] = (   # (GDTF attribute, channel function name), DMX order
+    ("ColorAdd_R", "Red"), ("ColorAdd_G", "Green"), ("ColorAdd_B", "Blue"), ("ColorAdd_W", "White"),
+)
+UUID_NAMESPACE: uuid.UUID = uuid.UUID("6f1c3a52-6b1e-4b6e-9a43-2b9d1d7f0a11")
+IDENTITY_POSITION: str = "{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}"
+XYZ_COLUMNS: dict[str, int] = {"X": 1, "Y": 2, "Z": 3}   # column name -> index
+
+@dataclass(frozen=True, slots=True)
+class ChipPoint:
+    chip_id: int
+    x: float
+    y: float
+    z: float
+    universe: int      # CSV U = Art-Net port-address = MVR universe
+    channel: int       # CSV C, 1-based
+
+@dataclass(frozen=True, slots=True)
+class MvrResult:
+    name: str                  # target file name (Path.name)
+    chips: int                 # 0 on errors
+    universes: int             # 0 on errors
+    errors: tuple[str, ...]    # the first MAX_PATCH_ERRORS (from patch_csv) errors
+    error_count: int           # all errors
+
+def make_uuid(*parts: object) -> str
+    # str(uuid.uuid5(UUID_NAMESPACE, "|".join(str(p) for p in parts))).upper()
+def absolute_address(universe: int, channel: int) -> int
+    # (universe - 1) * 512 + channel   (U1 C1 -> 1, U2 C1 -> 513)
+def chip_points(data: bytes, name: str) -> tuple[list[ChipPoint], list[str]]
+def gdtf_description() -> bytes                 # 16.1 GDTF
+def scene_xml(points: list[ChipPoint], stem: str, provider_version: str) -> bytes   # 16.1 scene
+def mvr_bytes(points: list[ChipPoint], stem: str, provider_version: str) -> bytes   # the zip
+def export_mvr(csv_path: Path, target: Path, provider_version: str) -> MvrResult
+def mvr_log_lines(result: MvrResult) -> list[str]
+```
+
+`chip_points` (never raises), returns `(points, [])` or `([], errors)` with all errors:
+1. `patch = parse_patch(data, name)`; `patch.layout is None` -> `([], [f"patch: {e}" for e in patch.errors])`.
+2. `rows = csv_rows(data.decode("utf-8-sig"))`; for every row after the header (row number
+   from 2), skipping all-blank rows like parse_patch, in this order:
+   - X, Y, Z: `float(cell.strip().replace(",", "."))`; a ValueError or a value that is not
+     `math.isfinite` -> `f"row {n}: {column} '{stripped cell}' is not a number"`;
+   - `U < 1` -> `f"row {n}: U {u}, MVR universes start at 1"` (CSV allows U 0, MVR does not);
+   - the point: `ChipPoint(int(CHIP_ID), x, y, z, int(U), int(C))` (already checked by parse_patch).
+3. Any error -> `([], errors)`.
+
+`export_mvr` (never raises):
+1. `csv_path.read_bytes()`; OSError -> error `f"cannot read file: {exc.strerror or exc}"`.
+2. `chip_points(data, csv_path.name)`; errors -> failed result.
+3. `content = mvr_bytes(points, csv_path.stem, provider_version)`; write to
+   `target.with_name(target.name + ".tmp")`, then `os.replace(temp, target)`. OSError ->
+   `temp.unlink(missing_ok=True)` and error `f"cannot write file: {exc.strerror or exc}"`.
+   An existing target is replaced (the save dialog already asked the user).
+4. Success: `MvrResult(target.name, len(points), number of distinct universes, (), 0)`.
+A failed result: `MvrResult(target.name, 0, 0, tuple(errors[:MAX_PATCH_ERRORS]), len(errors))`;
+no file is left behind.
+
+`mvr_log_lines`:
+- success -> `[f"saved: {name} (MVR {MVR_VERSION_TEXT}): {chips} chips, {universes} universes"]`
+  (starts with "saved:", so the log shows it green);
+- errors -> `f"error: mvr {name} not saved: {error_count} error(s)"`, then
+  `f"error: mvr: {e}"` per kept error, then, if some were cut,
+  `f"error: mvr: {error_count - len(errors)} more not shown"`.
+
+The module ends at about 235 lines.
+
+### 16.4 ui/form.py, ui/app.py, worker.py (R31)
+
+worker.py: `RECORDER_VERSION = "0.1.3"` (it is also the MVR `providerVersion`).
+
+form.py:
+```python
+from recorder.core.mvr_export import MVR_VERSION_TEXT
+EXPORT_MVR_TEXT: str = f"Export MVR ({MVR_VERSION_TEXT})"      # "Export MVR (1.5)"
+MVR_FILETYPES: tuple[tuple[str, str], ...] = (("MVR files", "*.mvr"),)
+
+self.on_export: Callable[[Path], None] | None = None   # set by the app (in __init__ next to on_patch)
+self.export_button: ttk.Button
+
+@property
+def patch_path(self) -> str          # self._patch_path ("" in manual mode)
+def _export_mvr(self) -> None
+def _apply_export_state(self) -> None
+```
+- Input Mapping block: Export MVR is a new row 2 (column 1, sticky "w", `pady=(0, 2)`)
+  under the Browse/Unlink row, made in `_build_patch_rows` (`ttk.Button(block, ...)`). It is
+  NOT in `_patch_buttons`. The mapping field rows move down by one (offset 3 instead of 2).
+  (In the Browse/Unlink frame the three buttons are wider than the entry and push the tip
+  column to the right.)
+- `_export_mvr`: `source = Path(self._patch_path)`;
+  `chosen = filedialog.asksaveasfilename(parent=self, defaultextension=".mvr",
+  filetypes=MVR_FILETYPES, initialdir=str(source.parent), initialfile=source.stem + ".mvr")`;
+  if chosen and `on_export` is set -> `self.on_export(Path(chosen))`.
+- `_apply_export_state`: enabled (state "normal", cursor POINTER) only when not locked and
+  `self.patch is not None and self.patch.layout is not None`; otherwise "disabled", cursor "".
+  Called at the end of `refresh()` and at the end of `set_locked()`.
+
+app.py:
+- import `export_mvr, mvr_log_lines` from `recorder.core.mvr_export`.
+- `__init__`, right after `self.form.on_patch = self._log_patch`: `self.form.on_export = self.export_mvr`.
+- new public `export_mvr(self, target: Path) -> bool`: first, like `start_server`, if
+  `self.form.reload_patch()`: log `"patch CSV changed on disk, reloaded"` and
+  `self._log_patch(self.form.patch)`. Then
+  `result = export_mvr(Path(self.form.patch_path), target, RECORDER_VERSION)`, log every line
+  of `mvr_log_lines(result)`, return `not result.errors`. Runs in the UI thread (15080 chips
+  take under 1 s).

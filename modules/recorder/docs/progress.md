@@ -31,6 +31,8 @@
 | R27  | core: patch mode in fields.py, LZMA default, 0.1.2 | done   |
 | R28  | form: patch CSV row, log warning colour      | done   |
 | R29  | app: patch log, re-read at Start server      | done   |
+| R30  | core/mvr_export.py + csv_rows + tests        | todo   |
+| R31  | form + app: Export MVR button, 0.1.3         | todo   |
 
 ## Notes
 
