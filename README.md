@@ -64,6 +64,8 @@ python modules\recorder\run_recorder.py
 4. Press **Start record**. The recording stops by itself after *Sequence Duration*, or press
    **Stop record** when *Sequence Duration* is 0.
 5. The log shows `saved: ...\<Show_Name>_v1.zip` and a `compression: ...` line.
+6. Optional, with a patch CSV: **Export MVR (1.5)** in the *MVR* block writes `<csv name>.mvr`
+   next to the CSV for the UE DMX Library.
 
 Unpack on the UE server:
 

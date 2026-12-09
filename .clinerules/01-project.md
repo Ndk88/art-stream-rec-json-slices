@@ -5,7 +5,7 @@ them on the server for Unreal Engine.
 
 Modules (all under `modules/`, which is the import root):
 - `common/` — shared pure logic: Art-Net protocol, JSON format, validation.
-- `recorder/` — tkinter app that records Art-Net into a v1 zip.
+- `recorder/` — tkinter app that records Art-Net into a v2 zip and exports the patch CSV as MVR.
 - `zip_worker/` — console unpacker: incoming zip -> validated show folder.
 - `artnet_sniffer/` — finished experiment. FROZEN: never read or change it unless the task says so.
 
