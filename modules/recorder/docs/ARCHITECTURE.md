@@ -1800,12 +1800,14 @@ form.py ends at about 475 lines (369 now): keep it readable, report the count.
 - `_update_buttons`: `validate_form(self.form.get_values(), self.form.patch)`; a broken or
   missing patch keeps the server button grey.
 
-## 16. Release 0.1.3: Export MVR (R30 - R33)
+## 16. Release 0.1.3: Export MVR (R30 - R34)
 
 Approved by the user on 2026-12-08. Section 16 wins over sections 6 - 15 where they differ.
 16.5 - 16.6 (R32 - R33, approved 2026-12-09 after the first manual test) change 16.3 - 16.4:
 X/Y/Z are read when the CSV is loaded, and Export MVR moves into its own "MVR" block
 with a folder field instead of the save dialog.
+16.7 (R34, user, 2026-12-09 after the R33 manual test) simplifies the MVR block: no folder
+choice at all, the .mvr is always written next to the patch CSV.
 
 Goal: the user patches the UE DMX Library by hand today (one Fixture Patch per chip,
 fixture type `rgbw_chip`, mode "Mode", functions Red/Green/Blue/White). With a different
@@ -2071,7 +2073,7 @@ core/patch_csv.py:
 
 core/mvr_export.py:
 - delete `ChipPoint`, `XYZ_COLUMNS`, `chip_points` and the `math` import; import
-  `ChipPoint, PatchResult` from `recorder.core.patch_csv` (MAX_PATCH_ERRORS is no longer needed here; removed in the review after R33).
+  `MAX_PATCH_ERRORS, ChipPoint, PatchResult` from `recorder.core.patch_csv`.
 - `MvrResult` new last field `replaced: bool = False` (an existing target was overwritten).
 - `export_mvr(patch: PatchResult, target: Path, provider_version: str) -> MvrResult`
   (the CSV is no longer read here; the app reloads the patch first), never raises:
@@ -2139,3 +2141,32 @@ Constants: `MVR_TITLE: str = "MVR"`,
 - `_apply_export_state`: also requires `self.patch.mvr_error_count == 0`.
 - `set_locked`: `_mvr_browse_button` is in the widget list with `_browse_button` (state +
   cursor); the `mvr_dir` entry is already handled by the entries loop.
+
+### 16.7 MVR always next to the CSV (R34)
+
+User decision (2026-12-09): the MVR folder choice goes away. The .mvr file is always
+`<CSV folder>/<CSV stem>.mvr` (fixed). 16.7 wins over 16.5 - 16.6 where they differ.
+
+core/mvr_export.py:
+- import only `ChipPoint, PatchResult` from `recorder.core.patch_csv` (MAX_PATCH_ERRORS is
+  not used here since R32).
+- `mvr_target(csv_path: str) -> Path | None` (the `mvr_dir` argument is gone): None if
+  `csv_path.strip() == ""`; else `source = Path(csv_path.strip())`,
+  `source.parent / (source.stem + ".mvr")`.
+- `mvr_file_text(csv_path: str) -> str` (the `mvr_dir` argument is gone): "-" without a CSV;
+  else `f".../{target.parent.name}/{target.name}"`, or `str(target)` when the parent has no
+  name (e.g. a bare file name). Example: `"C:/ArtStream/csv_tests/crystal.csv"` ->
+  `".../csv_tests/crystal.mvr"`.
+
+core/fields.py: delete `DEFAULTS["mvr_dir"]` (`patch_csv` is the last key again;
+load_settings ignores an old `mvr_dir` in settings.json, save_settings drops it).
+
+ui/form.py — the MVR block has two rows (replaces the rows of 16.6):
+0. label "Path" | `ttk.Label(block, textvariable=self.mvr_file_var, width=ENTRY_WIDTH)`
+   (column 1, sticky "w") | `self.export_button` in column 2 (sticky "w", `padx=(8, 0)`,
+   `pady=1`), where the Browse button was
+1. `self.mvr_tip` in column 1, `columnspan=2`, sticky "we", `pady=(2, 2)`
+- delete the "MVR Folder" entry (`entries["mvr_dir"]`), `_mvr_browse_button` (also from the
+  `set_locked` widget list) and `_browse_mvr`.
+- `_export_mvr`: `target = mvr_target(self._patch_path)` (the rest as before).
+- `refresh`: `mvr_file_var.set(mvr_file_text(self._patch_path))`.

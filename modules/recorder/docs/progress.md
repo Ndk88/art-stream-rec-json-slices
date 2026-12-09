@@ -35,6 +35,7 @@
 | R31  | form + app: Export MVR button, 0.1.3         | done   |
 | R32  | core: X/Y/Z at load, export from patch, mvr_dir | done   |
 | R33  | form: MVR block (folder, file, export, tip)  | done   |
+| R34  | MVR always next to the CSV (no folder)       | todo   |
 
 ## Notes
 
@@ -80,4 +81,3 @@
 2026-12-09 Review fix (reviewer): mvr_export.mvr_bytes writes zip entries with a fixed date_time (ZIP_DATE_TIME, _zip_entry), so the same CSV gives the same bytes and test_mvr_zip/test_export_ok cannot fail across a second boundary; new test_zip_date_time; ARCHITECTURE 16.1 updated.
 2026-12-09: R32 done — patch_csv.py per ARCHITECTURE 16.5 (ChipPoint/XYZ_COLUMNS/chip_points(rows) moved here, PatchResult.points/mvr_errors/mvr_error_count, parse_patch step 7, patch_log_lines MVR warnings), mvr_export.py (export_mvr takes the loaded PatchResult, MvrResult.replaced, mvr_target/mvr_file_text/mvr_status), fields.py (mvr_dir DEFAULTS key), app.py (export_mvr from self.form.patch), 15 new + 4 updated unittest tests, full recorder suite of 215 tests all pass in ~10.3 s; mvr_export.py is 324 lines and patch_csv.py 290 lines (target was about 235, kept readable).
 2026-12-09: R33 done — form.py per ARCHITECTURE 16.6 (new MVR block after Input Mapping: MVR Folder entry + Browse..., MVR File label, Export MVR button with mvr_tip status via mvr_file_text/mvr_status/TIP_STYLES, dialog-free _export_mvr via mvr_target, _mvr_browse_button locked in set_locked, MVR_FILETYPES deleted), 4 new + 1 updated test_form tests (test_export_dialog deleted), full recorder suite of 217 tests all pass in ~10.7 s, 3 runs in a row; form.py is 568 lines (target was about 550).
-2026-12-09 Review fix (reviewer): mvr_export.py no longer imports the unused MAX_PATCH_ERRORS (left over after R32 moved the X/Y/Z check to patch_csv); ARCHITECTURE 16.5 updated.
