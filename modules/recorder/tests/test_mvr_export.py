@@ -156,6 +156,17 @@ class TestMvrZip(unittest.TestCase):
             self.assertEqual(inner.read("description.xml"), gdtf_description())
         self.assertEqual(mvr_bytes(POINTS, "p", "0.1.3"), data)
 
+    def test_zip_date_time(self):
+        """Review fix: fixed entry time, so the bytes do not depend on the clock."""
+        with zipfile.ZipFile(io.BytesIO(mvr_bytes(POINTS, "p", "0.1.3"))) as mvr:
+            infos = mvr.infolist()
+            gdtf = mvr.read(GDTF_FILE)
+        with zipfile.ZipFile(io.BytesIO(gdtf)) as inner:
+            infos += inner.infolist()
+        for info in infos:
+            self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
+            self.assertEqual(info.compress_type, zipfile.ZIP_DEFLATED)
+
 
 class TestExport(unittest.TestCase):
     def test_export_ok(self):

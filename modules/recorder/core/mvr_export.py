@@ -35,6 +35,7 @@ CHANNELS: tuple[tuple[str, str], ...] = (  # (GDTF attribute, channel function n
 UUID_NAMESPACE: uuid.UUID = uuid.UUID("6f1c3a52-6b1e-4b6e-9a43-2b9d1d7f0a11")
 IDENTITY_POSITION: str = "{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}"
 XYZ_COLUMNS: dict[str, int] = {"X": 1, "Y": 2, "Z": 3}  # column name -> index
+ZIP_DATE_TIME: tuple[int, ...] = (1980, 1, 1, 0, 0, 0)  # fixed entry time: same CSV, same bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,15 +276,22 @@ def scene_xml(points: list[ChipPoint], stem: str, provider_version: str) -> byte
     return _xml_bytes(root)
 
 
+def _zip_entry(name: str) -> zipfile.ZipInfo:
+    """A deflated zip entry with the fixed ZIP_DATE_TIME (writestr(str) would use 'now')."""
+    info = zipfile.ZipInfo(name, date_time=ZIP_DATE_TIME)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
+
 def mvr_bytes(points: list[ChipPoint], stem: str, provider_version: str) -> bytes:
     """The whole .mvr zip: scene first, then the GDTF zip with description.xml."""
     gdtf_zip = io.BytesIO()
     with zipfile.ZipFile(gdtf_zip, "w", zipfile.ZIP_DEFLATED) as inner:
-        inner.writestr(GDTF_DESCRIPTION_FILE, gdtf_description())
+        inner.writestr(_zip_entry(GDTF_DESCRIPTION_FILE), gdtf_description())
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as mvr:
-        mvr.writestr(MVR_SCENE_FILE, scene_xml(points, stem, provider_version))
-        mvr.writestr(GDTF_FILE, gdtf_zip.getvalue())
+        mvr.writestr(_zip_entry(MVR_SCENE_FILE), scene_xml(points, stem, provider_version))
+        mvr.writestr(_zip_entry(GDTF_FILE), gdtf_zip.getvalue())
     return out.getvalue()
 
 

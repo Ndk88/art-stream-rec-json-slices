@@ -1854,7 +1854,10 @@ Scene (`GeneralSceneDescription.xml`):
           </Fixture>
 ```
 - `stem` = the CSV file name without extension (`Path.stem`); the UUIDs depend only on it
-  and on the address, so the same CSV always gives the same file (byte for byte).
+  and on the address, so the same CSV always gives the same file (byte for byte): every zip
+  entry (also inside the GDTF) is a `zipfile.ZipInfo(name, date_time=ZIP_DATE_TIME)` with
+  `compress_type = ZIP_DEFLATED`, `ZIP_DATE_TIME = (1980, 1, 1, 0, 0, 0)`; `writestr(name)`
+  with a plain string would stamp the current time (review fix after R30).
 - Matrix example: x=0.5, y=-2, z=3 -> `{1,0,0}{0,1,0}{0,0,1}{0.500,-2.000,3.000}`.
 - FixtureID = CHIP_ID (the CSV check of 15.1 guarantees 1, 2, 3, ... in row order).
 
