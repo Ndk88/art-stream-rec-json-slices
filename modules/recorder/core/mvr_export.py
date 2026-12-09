@@ -247,23 +247,22 @@ def mvr_bytes(points: list[ChipPoint], stem: str, provider_version: str) -> byte
 # --- file export -------------------------------------------------------------
 
 
-def mvr_target(mvr_dir: str, csv_path: str) -> Path | None:
-    """Target .mvr path: in the MVR folder, or next to the patch CSV; None without a CSV."""
+def mvr_target(csv_path: str) -> Path | None:
+    """Target .mvr path: always next to the patch CSV; None without a CSV."""
     if csv_path.strip() == "":
         return None
-    folder = Path(mvr_dir.strip()) if mvr_dir.strip() else Path(csv_path).parent
-    return folder / (Path(csv_path).stem + ".mvr")
+    source = Path(csv_path.strip())
+    return source.parent / (source.stem + ".mvr")
 
 
-def mvr_file_text(mvr_dir: str, csv_path: str) -> str:
-    """Short text for the MVR file row of the form ('-' without a CSV)."""
-    target = mvr_target(mvr_dir, csv_path)
+def mvr_file_text(csv_path: str) -> str:
+    """Short text for the MVR path row of the form ('-' without a CSV)."""
+    target = mvr_target(csv_path)
     if target is None:
         return "-"
-    name = target.name
-    if mvr_dir.strip() == "":
-        return f"{name} (next to the patch CSV)"
-    return name
+    if target.parent.name:
+        return f".../{target.parent.name}/{target.name}"
+    return str(target)
 
 
 def mvr_status(patch: PatchResult | None) -> tuple[str, str]:

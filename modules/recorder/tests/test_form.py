@@ -451,40 +451,30 @@ class TestExportMvr(unittest.TestCase):
         labels = [w for w in b.winfo_children()
                   if isinstance(w, ttk.Label) and int(str(w.grid_info()["column"])) == 0]
         labels.sort(key=lambda w: int(str(w.grid_info()["row"])))
-        self.assertEqual([str(w.cget("text")) for w in labels],
-                         ["MVR Folder", "MVR File"])
+        self.assertEqual([str(w.cget("text")) for w in labels], ["Path"])
         self.assertEqual(self.form.mvr_file_var.get(), "-")
         self.form.vars["patch_csv"].set(str(self.path))
-        self.assertEqual(self.form.mvr_file_var.get(), "p.mvr (next to the patch CSV)")
-        self.form.vars["mvr_dir"].set("D:/mvr")
-        self.assertEqual(self.form.mvr_file_var.get(), "p.mvr")
-        self.assertEqual(self.form.get_values()["mvr_dir"], "D:/mvr")
-        self.form.set_locked(True)
-        self.assertEqual(str(self.form.entries["mvr_dir"].cget("state")), "disabled")
-        self.assertEqual(str(self.form._mvr_browse_button.cget("state")), "disabled")
+        self.assertEqual(self.form.mvr_file_var.get(),
+                         f".../{self.path.parent.name}/p.mvr")
+        info = self.form.export_button.grid_info()
+        self.assertEqual((int(str(info["row"])), int(str(info["column"]))), (0, 2))
+        tip_info = self.form.mvr_tip.grid_info()
+        self.assertEqual(
+            (
+                int(str(tip_info["row"])),
+                int(str(tip_info["column"])),
+                int(str(tip_info["columnspan"])),
+            ),
+            (1, 1, 2),
+        )
+        self.assertNotIn("mvr_dir", self.form.get_values())
 
     def test_export_target(self) -> None:
+        self.form._export_mvr()
+        self.assertEqual(self.exports, [])
         self.form.vars["patch_csv"].set(str(self.path))
         self.form._export_mvr()
-        out = Path(self.tmp.name) / "out"
-        self.form.vars["mvr_dir"].set(str(out))
-        self.form._export_mvr()
-        self.assertEqual(self.exports, [self.path.parent / "p.mvr", out / "p.mvr"])
-
-    def test_browse_mvr(self) -> None:
-        results = ["D:/mvr", ""]
-        original = filedialog.askdirectory
-
-        def fake(**kwargs: object) -> str:
-            return results.pop(0)
-
-        try:
-            filedialog.askdirectory = fake
-            self.form._browse_mvr()
-            self.form._browse_mvr()
-        finally:
-            filedialog.askdirectory = original
-        self.assertEqual(self.form.vars["mvr_dir"].get(), "D:/mvr")
+        self.assertEqual(self.exports, [self.path.parent / "p.mvr"])
 
 
 class TestCapitalize(unittest.TestCase):

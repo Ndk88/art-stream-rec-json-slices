@@ -225,19 +225,20 @@ class TestExport(unittest.TestCase):
 
 class TestTargetAndStatus(unittest.TestCase):
     def test_mvr_target(self):
-        self.assertIsNone(mvr_target("", ""))
-        self.assertIsNone(mvr_target("D:/mvr", "  "))
-        self.assertEqual(mvr_target("", "C:/shows/crystal.csv"), Path("C:/shows/crystal.mvr"))
+        self.assertIsNone(mvr_target(""))
+        self.assertIsNone(mvr_target("  "))
+        self.assertEqual(mvr_target("C:/shows/crystal.csv"), Path("C:/shows/crystal.mvr"))
         self.assertEqual(
-            mvr_target(" D:/mvr ", "C:/shows/crystal.csv"), Path("D:/mvr/crystal.mvr")
+            mvr_target(" C:/shows/crystal.csv "), Path("C:/shows/crystal.mvr")
         )
 
     def test_mvr_file_text(self):
-        self.assertEqual(mvr_file_text("", ""), "-")
+        self.assertEqual(mvr_file_text(""), "-")
         self.assertEqual(
-            mvr_file_text("", "C:/shows/crystal.csv"), "crystal.mvr (next to the patch CSV)"
+            mvr_file_text("C:/ArtStream/csv_tests/crystal.csv"),
+            ".../csv_tests/crystal.mvr",
         )
-        self.assertEqual(mvr_file_text("D:/mvr", "C:/shows/crystal.csv"), "crystal.mvr")
+        self.assertEqual(mvr_file_text("crystal.csv"), "crystal.mvr")
 
     def test_mvr_status(self):
         self.assertEqual(mvr_status(None), ("Link a patch CSV first", "normal"))

@@ -158,7 +158,7 @@ class TestValidateForm(unittest.TestCase):
         self.assertEqual(validate_form(values), {"fps": "numbers only"})
 
     def test_compression(self):
-        self.assertEqual(list(DEFAULTS)[-3], "compression")
+        self.assertEqual(list(DEFAULTS)[-2], "compression")
         self.assertEqual(DEFAULTS["compression"], "lzma")
         for value in ("deflate9", "bzip2", "lzma"):
             with self.subTest(value=value):
@@ -279,9 +279,8 @@ class TestSummaryLine(unittest.TestCase):
 
 class TestPatchMode(unittest.TestCase):
     def test_patch_key(self):
-        self.assertEqual(list(DEFAULTS)[-2:], ["patch_csv", "mvr_dir"])
+        self.assertEqual(list(DEFAULTS)[-1], "patch_csv")
         self.assertEqual(DEFAULTS["patch_csv"], "")
-        self.assertEqual(DEFAULTS["mvr_dir"], "")
         self.assertFalse(is_patch_mode({}))
         self.assertFalse(is_patch_mode({"patch_csv": ""}))
         self.assertFalse(is_patch_mode({"patch_csv": "  "}))
