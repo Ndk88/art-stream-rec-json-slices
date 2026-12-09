@@ -1,4 +1,4 @@
-# Art-Stream Recorder 0.1.2
+# Art-Stream Recorder 0.1.3
 
 Records light shows sent over **Art-Net** (TouchDesigner, Madrix and other DMX software)
 into a compact **JSON** format for playback in **Unreal Engine** light installations.
@@ -24,6 +24,8 @@ TouchDesigner / Madrix ──Art-Net (UDP 6454)──► Recorder ──► Show
 - Up to **60 fps**, any number of universes.
 - The universe layout comes from the lighting engineer's **patch CSV** (any number of chips
   per universe), or from four fields filled in by hand.
+- The same patch CSV can be exported as an **MVR** file: drag it into Unreal Engine and the
+  DMX Library gets every chip patched (address and position), no manual patching.
 - Windows 11 is the main platform; the code also runs on Linux and macOS.
 
 ---
@@ -113,6 +115,9 @@ With a patch CSV linked, the last four fields are grey and show the values from 
 (*Chips Per Universe* says "from CSV", because it can differ from universe to universe).
 Without a CSV they work by hand ("manual" mapping); **Unlink** brings the manual values back.
 
+**MVR**: *Path* shows where **Export MVR (1.5)** writes the file (always next to the patch
+CSV), the tip under it says whether the export is ready; see [MVR export](#mvr-export-unreal-engine-dmx-library).
+
 **Network**
 
 | Field | Meaning |
@@ -174,7 +179,9 @@ CHIP_ID,X,Y,Z,U,C,anything else...
 - `U`: universe, the plain number (`1` = `0.0.1 (U1)`).
 - `C`: start channel of the chip in its universe. 4 channels per chip, so inside a universe
   C grows by 4 (1, 5, 9, ...). A new universe may start at any channel.
-- `X, Y, Z` are for UE only; the recorder does not read their values.
+- `X, Y, Z`: position of the chip (millimetres, as from Rhino/Grasshopper), used only by the
+  [MVR export](#mvr-export-unreal-engine-dmx-library). Numbers, a decimal comma is fine. A wrong value
+  never blocks recording: it is logged in orange and only the MVR export is blocked.
 - Only `.csv`, UTF-8, separated by `,` or `;` (Excel with Russian settings saves `;`).
 - Universes that are skipped (for example U71 in a U1..U243 installation) are allowed;
   the log shows them in orange.
@@ -186,6 +193,35 @@ shows the first problem in red with its row number as in Excel, for example
 `Row 82: CHIP_ID 1, expected 81 (+7 more, see log)`; the log lists up to 50 problems and
 **Start server** stays grey. The CSV is read again when **Start server** is pressed; if the
 file changed, the log says `patch CSV changed on disk, reloaded`.
+
+### MVR export (Unreal Engine DMX Library)
+
+![MVR block: the path of the .mvr next to the patch CSV, Export MVR (1.5), Ready tip](docs/images/recorder-mvr.png)
+
+Instead of patching every chip in the UE DMX Library by hand, the recorder writes the linked
+patch CSV as an **MVR** file (My Virtual Rig, DIN SPEC 15801). It contains one fixture type
+`rgbw_chip` (mode `Mode`, 4 channels Red, Green, Blue, White) and one fixture per chip.
+
+- **Export MVR (1.5)** is active when a patch CSV is linked, has no errors and every
+  X, Y, Z is a number (and U is 1 or more). The tip under it says `Ready: 1618 chips,
+  20 universes`, or why the export is blocked (the log lists the rows).
+- The file is always written **next to the patch CSV**, with the same name:
+  `.../csv_tests/crystal.csv` -> `.../csv_tests/crystal.mvr`. An existing file is replaced;
+  the log says `saved: crystal.mvr (MVR 1.5, replaced): 1618 chips, 20 universes`.
+- The same CSV always gives the same file, byte for byte.
+- MVR version **1.5**: Unreal Engine 5.6 reads MVR up to 1.5.
+
+In Unreal Engine (tested with 5.6):
+
+1. Drag the `.mvr` into the Content Browser: a new **DMX Library** is created with the
+   fixture type `rgbw_chip` (attributes Red, Green, Blue, White) and one Fixture Patch per
+   chip, named `chip 1`, `chip 2`, ... with FID = CHIP_ID.
+2. Every patch sits at the CSV address: `U.C`, for example chip 1 = `1.1`, chip 2 = `1.5`,
+   the first chip of U2 = `2.1`. Universes with different chip counts are fine.
+3. Every patch keeps its position in **MVR > Default Transform**, readable in Blueprint
+   (*Get Default Transform* of a DMX Fixture Patch). UE converts the MVR millimetres to
+   centimetres and flips Y: CSV `4532 / 11284 / 4385` becomes `453.2 / -1128.4 / 438.5`.
+4. 15080 chips (241 universes) import in about 26 seconds.
 
 ### Buttons and states
 
@@ -350,6 +386,12 @@ Execute task modules/<module>/docs/tasks/<ID>.md
 ```
 
 ## Versions
+
+**0.1.3** (2026-12-09)
+- *Export MVR (1.5)*: the patch CSV becomes an MVR file for the UE DMX Library (one patch
+  per chip, address and position), always written next to the CSV; new *MVR* block.
+- X, Y, Z of the patch CSV are checked when it is loaded; wrong values block only the MVR
+  export, never recording (orange log lines).
 
 **0.1.2** (2026-12-08)
 - *Patch CSV*: the universe layout is read from the lighting patch (`CHIP_ID, X, Y, Z, U, C`),
