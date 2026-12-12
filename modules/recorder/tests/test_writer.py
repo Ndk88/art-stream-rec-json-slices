@@ -114,7 +114,30 @@ class TestPartWriter(unittest.TestCase):
         self.assertEqual(meta_doc["meta"]["seq_v"], "3")
         self.assertEqual(meta_doc["debug"]["missing_frames"], "2")
         self.assertEqual(meta_doc["debug"]["developer_notes"], "notes")
+        self.assertNotIn("seq_mode", meta_doc["debug"])
         self.assertEqual(decoded, frames_abc())
+
+    def test_finish_seq_mode(self):
+        """seq_mode is the last debug key; an unknown value raises ValueError."""
+        w = PartWriter(self.temp, 8, 3)
+        for frame in frames_abc():
+            w.add_frame(frame)
+        z = w.finish(self.out, INFO, make_layout(2, 0, 1, 0), 10, {"lost_packets": 4},
+                     "", SEQ_ID, "2026-11-30T14:32:10+03:00", "0.1.4",
+                     seq_mode="shared")
+        with zipfile.ZipFile(z) as zf:
+            meta_doc = json.loads(zf.read("meta.json"))
+        debug = meta_doc["debug"]
+        self.assertEqual(list(debug)[-1], "seq_mode")
+        self.assertEqual(debug["seq_mode"], "shared")
+        self.assertEqual(debug["lost_packets"], "4")
+        w2 = PartWriter(self.root / "tmp2", 8, 3)
+        w2.add_frame(frames_abc()[0])
+        with self.assertRaises(ValueError):
+            w2.finish(self.out, INFO, make_layout(2, 0, 1, 0), 10, {"lost_packets": 4},
+                      "", SEQ_ID, "2026-11-30T14:32:10+03:00", "0.1.4",
+                      seq_mode="nope")
+        w2.abort()
 
     def test_finish_exact_boundary(self):
         """Frames exactly filling whole parts: 6 frames -> two parts."""

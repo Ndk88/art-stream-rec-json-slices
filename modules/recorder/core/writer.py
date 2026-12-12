@@ -114,6 +114,7 @@ class PartWriter:
         recorded_at: str,
         recorder_version: str,
         compression: str = DEFAULT_COMPRESSION,
+        seq_mode: str = "",
     ) -> Path:
         """Validate everything, build meta.json and pack the show zip.
 
@@ -140,7 +141,7 @@ class PartWriter:
             "meta": build_meta(
                 info, layout, fps, self.parts, seq_id, recorded_at, recorder_version
             ),
-            "debug": build_debug(counters, developer_notes),
+            "debug": build_debug(counters, developer_notes, seq_mode),
         }
         errors = validate_meta(doc)
         if errors:

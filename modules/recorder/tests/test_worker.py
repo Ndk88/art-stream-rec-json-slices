@@ -49,10 +49,12 @@ def make_config(out: Path, duration_frames: int = 30, fps: int = 30, part: int =
 class Sender:
     """Sends a 60 fps Art-Net stream to addr for `seconds` in a thread."""
 
-    def __init__(self, addr: tuple[str, int], seconds: float, fps: int = 60) -> None:
+    def __init__(self, addr: tuple[str, int], seconds: float, fps: int = 60,
+                 shared_seq: bool = False) -> None:
         self.addr: tuple[str, int] = addr
         self.seconds: float = seconds
         self.fps: int = fps
+        self.shared_seq: bool = shared_seq
         self.thread: threading.Thread | None = None
         self._stop: bool = False
 
@@ -73,10 +75,13 @@ class Sender:
     def _run(self) -> None:
         end = time.monotonic() + self.seconds
         i = 0
+        n = 0
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             while not self._stop and time.monotonic() < end:
                 for port in (0, 1):
-                    sock.sendto(build_artdmx(port, bytes([i % 256]) * 512), self.addr)
+                    seq = n % 255 + 1 if self.shared_seq else 0
+                    sock.sendto(build_artdmx(port, bytes([i % 256]) * 512, seq), self.addr)
+                    n += 1
                 i += 1
                 time.sleep(1.0 / self.fps)
 
@@ -190,6 +195,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(meta["seq_f"], "30")
         self.assertEqual(len(meta["parts"]), 2)
         self.assertEqual(self.read_meta()["debug"]["developer_notes"], "worker test")
+        self.assertEqual(self.read_meta()["debug"]["seq_mode"], "off")
         frames = self.read_frames()
         self.assertEqual(len(frames), 30)
         for prev, cur in zip(frames, frames[1:]):
@@ -221,7 +227,7 @@ class WorkerTests(unittest.TestCase):
         self.worker = None
 
     def test_version(self) -> None:
-        self.assertEqual(RECORDER_VERSION, "0.1.3")
+        self.assertEqual(RECORDER_VERSION, "0.1.4")
 
     def test_manual_stop(self) -> None:
         w = self.start(duration_frames=0)
@@ -259,6 +265,20 @@ class WorkerTests(unittest.TestCase):
         self.worker = None
         self.assertIn("recording aborted", w.take_messages())
         self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_shared_sequence_recording(self) -> None:
+        w = self.start(duration_frames=30, fps=30, part=15)
+        w.start_record()
+        sender = Sender(w.address, 4.0, shared_seq=True)
+        with sender:
+            self.assertTrue(wait_for(lambda: self.has("record armed: waiting for Art-Net")))
+            self.assertTrue(wait_for(lambda: self.has("saved: ")))
+            sender.stop()
+        meta = self.read_meta()["debug"]
+        self.assertEqual(meta["seq_mode"], "shared")
+        self.assertEqual(meta["lost_packets"], "0")
+        self.assertEqual(w.status().seq_mode, "shared")
+        self.worker = None
 
     def test_disk_error_while_recording(self) -> None:
         w = self.start(duration_frames=0)

@@ -23,7 +23,7 @@ from recorder.core.writer import PartWriter, compression_line
 
 # --- constants -------------------------------------------------------------
 
-RECORDER_VERSION: str = "0.1.3"
+RECORDER_VERSION: str = "0.1.4"
 RECV_BUFSIZE: int = 2048
 SOCKET_TIMEOUT: float = 0.005
 RCVBUF_BYTES: int = 8 * 1024 * 1024
@@ -50,6 +50,7 @@ class WorkerStatus:
     packets: int  # valid ArtDmx/ArtNzs packets received
     invalid: int  # datagrams that raised ArtNetParseError
     ignored: tuple[int, ...] = ()  # port-addresses outside the layout
+    seq_mode: str = ""  # assembler.sequence_mode(); "" = unknown
 
 
 def now_text() -> str:
@@ -249,7 +250,7 @@ class Worker:
         if sock is None:
             return
         try:
-            raw, _addr = sock.recvfrom(RECV_BUFSIZE)
+            raw, addr = sock.recvfrom(RECV_BUFSIZE)
         except (TimeoutError, ConnectionResetError):
             return
         now = self._clock()
@@ -261,7 +262,7 @@ class Worker:
         if not isinstance(packet, ArtDmxPacket):
             return
         self._packets += 1
-        if self.assembler.on_packet(packet, now):
+        if self.assembler.on_packet(packet, now, addr[0]):
             frame = self.assembler.latest_complete()
             if (
                 frame is not None
@@ -305,6 +306,7 @@ class Worker:
                 self._recorded_at,
                 RECORDER_VERSION,
                 compression=self.config.compression,
+                seq_mode=self.assembler.sequence_mode(),
             )
             seconds = time.perf_counter() - started
             self._say(f"saved: {path}")
@@ -345,6 +347,7 @@ class Worker:
             packets=self._packets,
             invalid=self._invalid,
             ignored=self.assembler.ignored_ports(),
+            seq_mode=self.assembler.sequence_mode(),
         )
         with self._lock:
             self._status = status
