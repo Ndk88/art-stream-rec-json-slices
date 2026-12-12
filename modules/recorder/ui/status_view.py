@@ -29,6 +29,7 @@ LOG_COLORS: dict[str, str] = {"error": "#c62828", "success": "#2e7d32",
 STOPPED_LINE: str = "server stopped"
 STATE_TEXT: dict[str, str] = {"listening": "server listening", "armed": "record armed"}
 RECORD_STATES: tuple[str, ...] = (STATE_ARMED, STATE_RECORDING, STATE_SAVING)
+LOST_NOTES: dict[str, str] = {"shared": " (shared seq)", "mixed": " (mixed seq)"}
 
 
 def universe_label(port_address: int) -> str:
@@ -45,8 +46,9 @@ def universe_row(u: UniverseStatus) -> tuple[str, ...]:
         age = f"stale {u.age:.0f} s"
     else:
         age = f"{u.age * 1000:.0f} ms"
+    lost = "-" if u.lost is None else str(u.lost)
     return (universe_label(u.port_address), str(u.packets), f"{u.pps:.0f}",
-            str(u.lost), age, str(u.length))
+            lost, age, str(u.length))
 
 
 def log_stamp(t: datetime) -> str:
@@ -76,15 +78,22 @@ def ignored_text(ports: tuple[int, ...]) -> str:
     return f"Ignored universes (not in the layout): {labels}"
 
 
+def lost_text(s: WorkerStatus) -> str:
+    """Lost-packets part of the status line, with the sequence-mode note."""
+    if s.seq_mode == "off" and s.packets > 0:
+        return "lost n/a (seq off)"
+    lost = s.counters.get("lost_packets", 0)
+    return f"lost {lost}{LOST_NOTES.get(s.seq_mode, '')}"
+
+
 def status_line(s: WorkerStatus) -> str:
     """One-line summary of a worker status snapshot."""
     seconds = s.frames / s.fps if s.fps else 0.0
     frames_text = f"{s.frames}/{s.target_frames}" if s.target_frames else str(s.frames)
     missing = s.counters.get("missing_frames", 0)
-    lost = s.counters.get("lost_packets", 0)
     state = STATE_TEXT.get(s.state, s.state)
     return (f"{state} | frames {frames_text} ({seconds:.1f} s) | missing {missing}"
-            f" | lost {lost} | packets {s.packets} | invalid {s.invalid}")
+            f" | {lost_text(s)} | packets {s.packets} | invalid {s.invalid}")
 
 
 def saved_name(line: str) -> str:

@@ -38,7 +38,7 @@
 | R34  | MVR always next to the CSV (no folder)       | done   |
 | R35  | assembler: shared / per-universe sequence    | done   |
 | R36  | worker + writer: sender IP, seq_mode, 0.1.4  | done   |
-| R37  | status panel: "-" and lost text with mode    | todo   |
+| R37  | status panel: "-" and lost text with mode    | done   |
 
 ## Notes
 
@@ -88,3 +88,4 @@
 2026-12-09: R34 done — mvr_export.py per ARCHITECTURE 16.7 (mvr_target/mvr_file_text take only csv_path, .mvr always next to the patch CSV, short ".../<folder>/<name>.mvr" text), fields.py (mvr_dir DEFAULTS key deleted), form.py (MVR block is now two rows: "Path" + short path + Export MVR in column 2, mvr_tip row 1 columnspan 2; mvr_dir entry, _mvr_browse_button and _browse_mvr deleted), 2 new + 4 updated tests, full recorder suite of 216 tests all pass in ~10.7 s, 3 runs in a row; form.py is 551 lines.
 2026-12-12: R35 done — assembler.py per ARCHITECTURE 17.1 (SEQ_* constants, SourceTrack with mode()/lost(), per-source sequence counting in _count_sequence, sequence_mode(), UniverseStatus.lost int|None, reset keeps mode), 8 new TestSequenceModes tests + updated test_status, full recorder suite of 224 tests all pass in ~11 s.
 2026-12-12: R36 done — worker.py per ARCHITECTURE 17.2 (RECORDER_VERSION 0.1.4, WorkerStatus.seq_mode, _receive passes addr[0] to on_packet, _publish_status/_save pass sequence_mode), writer.py (finish seq_mode param -> build_debug), 2 new tests + updated Sender/test_version/test_title/test_duration_recording/test_finish, full recorder suite of 226 tests all pass in ~12 s, 3 runs in a row.
+2026-12-12: R37 done — status_view.py per ARCHITECTURE 17.3 (LOST_NOTES, universe_row Lost cell "-" when u.lost is None, new lost_text with seq-mode note, status_line uses lost_text), 2 new tests (test_lost_not_countable, test_lost_modes), full recorder suite of 228 tests all pass in ~12 s, 3 runs in a row.

@@ -11,8 +11,8 @@ from recorder.core.worker import WorkerStatus
 from recorder.ui.progress_bar import OUTCOME_FAILED, OUTCOME_SAVED, bar_view
 from recorder.ui.status_view import (LOG_COLORS, MAX_LOG_LINES, StatusView,
                                      WARNING_COLOR, ignored_text, log_kind,
-                                     log_stamp, saved_name, status_line,
-                                     universe_label, universe_row)
+                                     log_stamp, lost_text, saved_name,
+                                     status_line, universe_label, universe_row)
 
 
 def status(frames: int = 120, target: int = 600, universes: tuple = ()) -> WorkerStatus:
@@ -46,6 +46,9 @@ class TestUniverseRow(unittest.TestCase):
     def test_age_fresh(self) -> None:
         self.assertEqual(universe_row(UniverseStatus(0, 0, 0, 1.0, 0))[4], "1000 ms")
 
+    def test_lost_not_countable(self) -> None:
+        self.assertEqual(universe_row(UniverseStatus(1, 5, None, 0.01, 4, 60.0))[3], "-")
+
 
 class TestIgnoredText(unittest.TestCase):
     def test_cases(self) -> None:
@@ -75,6 +78,18 @@ class TestStatusLine(unittest.TestCase):
     def test_ignored_not_in_line(self) -> None:
         line = status_line(WorkerStatus("listening", 0, 0, 60, {}, (), 5, 0, (16,)))
         self.assertNotIn("gnored", line)
+
+    def test_lost_modes(self) -> None:
+        counters = {"lost_packets": 3}
+        rows = (("", 10, "lost 3"), ("universe", 10, "lost 3"),
+                ("shared", 10, "lost 3 (shared seq)"), ("mixed", 10, "lost 3 (mixed seq)"),
+                ("off", 10, "lost n/a (seq off)"), ("off", 0, "lost 3"))
+        for mode, packets, text in rows:
+            with self.subTest(mode=mode, packets=packets):
+                s = WorkerStatus("recording", 0, 0, 60, counters, (), packets, 0,
+                                 seq_mode=mode)
+                self.assertEqual(lost_text(s), text)
+                self.assertIn(f" | {text} | ", status_line(s))
 
 
 class TestSavedName(unittest.TestCase):
