@@ -36,6 +36,9 @@
 | R32  | core: X/Y/Z at load, export from patch, mvr_dir | done   |
 | R33  | form: MVR block (folder, file, export, tip)  | done   |
 | R34  | MVR always next to the CSV (no folder)       | done   |
+| R35  | assembler: shared / per-universe sequence    | todo   |
+| R36  | worker + writer: sender IP, seq_mode, 0.1.4  | todo   |
+| R37  | status panel: "-" and lost text with mode    | todo   |
 
 ## Notes
 

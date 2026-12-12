@@ -134,10 +134,11 @@ All values are strings. Keys are written in this order.
 | `missing_frames` | recorder ticks that found no new complete source frame (written as hold) |
 | `late_frames` | reserved, always `"0"` in v1 |
 | `partial_source_frames` | recorded frames where at least one universe had stale data |
-| `lost_packets` | sum of Art-Net sequence gaps over all universes |
+| `lost_packets` | Art-Net packets lost while recording, counted by the sequence counter the sender really uses (see `seq_mode`); `"0"` when the sender sends sequence 0 |
 | `developer_notes` | free text from the UI |
 | `short_packets` | reserved, always `"0"` in v1 |
 | `first_frame_partial` | `"1"` if the first recorded frame was partial, else `"0"` |
+| `seq_mode` | OPTIONAL (recorder 0.1.4+), last key: how `lost_packets` was counted. `"universe"` = one counter per universe (Art-Net spec, Madrix); `"shared"` = one counter over all universes (TouchDesigner); `"mixed"` = several senders in different modes; `"off"` = sequence 0, loss not countable. Readers must not require it. |
 
 Note: with a 30 fps source recorded at 60 fps, `missing_frames` is about half of `seq_f`.
 This is expected, not an error.

@@ -7,6 +7,7 @@
 | C02  | validate.py + tests                | done   |
 | C03  | format v2: Layout slices, map_struct | done   |
 | C04  | validate v2: fr_v 2, map_struct      | done   |
+| C05  | optional debug key seq_mode          | todo   |
 
 ## Notes
 <!-- One line per finished task: date, task, short note. Agent appends here. -->

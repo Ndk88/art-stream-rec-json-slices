@@ -2168,3 +2168,118 @@ ui/form.py — the MVR block has two rows (replaces the rows of 16.6):
   `set_locked` widget list) and `_browse_mvr`.
 - `_export_mvr`: `target = mvr_target(self._patch_path)` (the rest as before).
 - `refresh`: `mvr_file_var.set(mvr_file_text(self._patch_path))`.
+
+## 17. Release 0.1.4: honest lost packets (R35 - R37)
+
+Proposed on 2026-12-12 (waiting for the user's approval). Section 17 wins over sections
+6 - 16 where they differ. Common part: `modules/common/docs/ARCHITECTURE.md` section 6 (C05)
+must be done first.
+
+Why: the Art-Net spec says every universe has its own sequence counter (1..255, wraps
+255 -> 1, 0 = disabled). Madrix and `send_test` do that. TouchDesigner (DMX Out POP) uses
+ONE counter for the whole stream: with 36 universes every universe sees the counter jump
+by about 36, and the old per-universe count added about 35 "lost" packets per packet
+(user's test: 8506 lost for 245 packets, nothing really lost). The value also went into
+meta.json as `lost_packets`.
+
+Fix: count both ways at once and pick the one the sender really uses.
+- For every **source** (sender IP address) keep its last sequence over all universes and
+  count steps/gaps of that "shared" counter.
+- For every **universe** keep its last sequence (as before) and count steps/gaps of that
+  "universe" counter.
+- A **step** is a packet whose counter went exactly +1 (`sequence_gap == 0` with both
+  values non-zero). The counter with more steps is the one the source uses: TD gives
+  shared steps on almost every packet and universe steps never; Madrix gives universe
+  steps on every packet and a shared step only once per round. A tie (also: one universe
+  only, where both counters are the same) is "universe".
+- Lost packets = the gaps of the chosen counter. A source that only sends sequence 0 is
+  "off": its loss cannot be counted (0 in the total, "n/a" in the UI).
+
+`RECORDER_VERSION = "0.1.4"`. JSON format stays version 2 (`fr_v` "2"); 0.1.4 only adds the
+optional debug key `seq_mode`.
+
+### 17.1 core/assembler.py (R35)
+
+Constants (module level, after `PPS_WINDOW`):
+```python
+SEQ_UNIVERSE: str = "universe"  # one counter per universe (Art-Net spec)
+SEQ_SHARED: str = "shared"      # one counter over all universes (TouchDesigner)
+SEQ_MIXED: str = "mixed"        # several sources in different modes
+SEQ_OFF: str = "off"            # sequence 0 only: loss cannot be counted
+```
+The four strings are the same as `common.format.SEQ_MODES`.
+
+New dataclass before `UniverseTrack`:
+```python
+@dataclass
+class SourceTrack:
+    sequence: int = 0        # sequence of the newest packet from this source
+    numbered: bool = False   # True once a packet with sequence != 0 came in
+    universe_steps: int = 0  # packets whose own universe counter went +1
+    shared_steps: int = 0    # packets whose source counter went +1
+    universe_lost: int = 0   # gaps counted per universe
+    shared_lost: int = 0     # gaps counted over the source counter
+
+    def mode(self) -> str        # SEQ_OFF if not numbered; SEQ_SHARED if shared_steps >
+                                 # universe_steps; else SEQ_UNIVERSE
+    def lost(self) -> int        # shared_lost / universe_lost by mode(); 0 for SEQ_OFF
+```
+
+`UniverseTrack`: new field `source: str = ""` (after `sequence`), sender of the newest packet.
+`UniverseStatus.lost` becomes `int | None`: None when the universe's source is not in
+SEQ_UNIVERSE mode (a shared counter cannot say which universe lost a packet).
+
+`FrameAssembler`:
+- `__init__`: `self._sources: dict[str, SourceTrack] = {}`.
+- `on_packet(packet, now, source: str = "") -> bool`: `source` is the sender IP. The old
+  gap block is replaced by `self._count_sequence(track, packet.sequence, source)`, then
+  `track.sequence = packet.sequence` and `track.source = source`. The rest is unchanged.
+- private `_count_sequence(track, sequence, source) -> None`, in this order:
+  1. `src = self._sources.get(source)`; if None, create `SourceTrack()` and store it
+     (the first packet of a source counts nothing in step 2);
+     else if `src.sequence != 0 and sequence != 0`: `gap = sequence_gap(src.sequence,
+     sequence)`; `gap == 0` -> `src.shared_steps += 1`; `gap > 0` -> `src.shared_lost += gap`.
+  2. if `track.last_seen is not None and track.sequence != 0 and sequence != 0`:
+     `gap = sequence_gap(track.sequence, sequence)`; `gap == 0` ->
+     `src.universe_steps += 1`; `gap > 0` -> `track.lost += gap` and
+     `src.universe_lost += gap`.
+  3. `src.sequence = sequence`; if `sequence != 0`: `src.numbered = True`.
+  (`gap == -1`, duplicate or backwards, counts nothing in both steps.)
+- `lost_packets()`: `sum(src.lost() for src in self._sources.values())`.
+- NEW `sequence_mode() -> str`: the set of `src.mode()` over all sources minus SEQ_OFF;
+  empty -> SEQ_OFF; one mode -> that mode; more -> SEQ_MIXED.
+- `universe_status`: `lost = track.lost` if `self._sources.get(track.source)` exists and its
+  `mode() == SEQ_UNIVERSE`, else None.
+- `reset_counters`: also sets `universe_lost = 0` and `shared_lost = 0` of every source
+  (sequences, `numbered` and the step counts stay, so the mode is kept).
+
+### 17.2 core/worker.py and core/writer.py (R36)
+
+worker.py:
+- `RECORDER_VERSION = "0.1.4"`.
+- `WorkerStatus`: new last field `seq_mode: str = ""` (assembler.sequence_mode(); "" =
+  unknown, the UI then shows the plain count).
+- `_receive`: `raw, addr = sock.recvfrom(...)`; `self.assembler.on_packet(packet, now, addr[0])`.
+- `_publish_status`: `seq_mode=self.assembler.sequence_mode()`.
+- `_save`: `writer.finish(..., compression=..., seq_mode=self.assembler.sequence_mode())`.
+
+writer.py: `finish(..., compression=DEFAULT_COMPRESSION, seq_mode: str = "")` passes it on:
+`build_debug(counters, developer_notes, seq_mode)` (ValueError for an unknown value comes
+from build_debug, before anything is written).
+
+`session.py` does not change: `debug_counters()["lost_packets"]` already calls
+`assembler.lost_packets()`, which is now counted per mode.
+
+### 17.3 ui/status_view.py (R37)
+
+- `LOST_NOTES: dict[str, str] = {"shared": " (shared seq)", "mixed": " (mixed seq)"}`.
+- `universe_row`: the Lost cell is `"-"` when `u.lost is None`, else `str(u.lost)`.
+- NEW `lost_text(s: WorkerStatus) -> str`:
+  - `s.seq_mode == "off" and s.packets > 0` -> `"lost n/a (seq off)"`;
+  - else `f"lost {lost}{LOST_NOTES.get(s.seq_mode, '')}"` with
+    `lost = s.counters.get("lost_packets", 0)` (so "universe" and "" give `"lost 3"`).
+- `status_line` uses `lost_text(s)` in place of `f"lost {lost}"`; the rest is unchanged.
+
+Examples: TD stream, nothing lost -> table Lost column "-" and status line
+`... | lost 0 (shared seq) | ...`; Madrix with 2 lost packets on U3 -> "2" in U3's row and
+`lost 2`; send_test `--no-seq` -> "-" and `lost n/a (seq off)`.

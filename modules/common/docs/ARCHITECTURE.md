@@ -352,3 +352,28 @@ Put it right before `_validate_parts`. Returns **at most one** error, the first 
   - then `expected_first += n`, `previous = u`
 - `len(struct) != universes` -> `meta: map_struct has <len> universes, map_u_c is <universes>`
 - `expected_first != chips` -> `meta: map_struct covers <expected_first> chips, chips_c is <chips>`
+
+## 6. Optional debug key seq_mode (C05)
+
+Proposed on 2026-12-12 for recorder 0.1.4. Format stays version 2 (`fr_v` "2"): the key is
+optional, so shows written by 0.1.2 / 0.1.3 stay valid, and readers (unpacker, UE) must not
+require it. Meaning: how `lost_packets` was counted (recorder ARCHITECTURE section 17).
+
+### 6.1 format.py
+
+After `DEBUG_KEYS`:
+```python
+SEQ_MODE_KEY: str = "seq_mode"
+SEQ_MODES: tuple[str, ...] = ("universe", "shared", "mixed", "off")
+```
+`build_debug(counters, developer_notes, seq_mode: str = "") -> dict[str, str]`: as before,
+then, when `seq_mode != ""`, adds `debug["seq_mode"] = seq_mode` as the LAST key. Raises
+ValueError(`f"unknown seq_mode '{seq_mode}'"`) when `seq_mode` is not "" and not in
+SEQ_MODES (checked first).
+
+### 6.2 validate.py
+
+In `_check_keys`, after the DEBUG_KEYS loop: if `"seq_mode"` is in debug and its value is
+not one of SEQ_MODES (any non-string too) -> `debug: seq_mode must be one of universe, shared, mixed, off`
+(text built as `f"debug: {SEQ_MODE_KEY} must be one of {', '.join(SEQ_MODES)}"`).
+A missing `seq_mode` is fine.
