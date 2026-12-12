@@ -2283,3 +2283,56 @@ from build_debug, before anything is written).
 Examples: TD stream, nothing lost -> table Lost column "-" and status line
 `... | lost 0 (shared seq) | ...`; Madrix with 2 lost packets on U3 -> "2" in U3's row and
 `lost 2`; send_test `--no-seq` -> "-" and `lost n/a (seq off)`.
+
+### 17.4 Start on the first DMX change (R38)
+
+User request (2026-12-12, manual test of 0.1.4): TouchDesigner with DMX Out Active=On but
+the animation not running still sends packets (idle frames). Start Record began writing
+them at once. The recording must start when the light animation starts.
+
+Rule: with "Start on first DMX change" (default on) the session stays ARMED until a complete
+source frame differs from the **idle frame** = `assembler.build_frame()` at the moment of
+Start Record (the last data received before it; zeros when nothing came yet). Frames equal
+to the idle frame are dropped; the first changed frame is recorded frame 1 (then Skip first
+frames and Duration count from there, as before). If the animation is already running at
+Start Record, the next frame differs and recording starts at once. A still, never-changing
+picture is never recorded with the option on: turn it off for that.
+
+Log line (user, 2026-12-12): right after the "record armed" message the worker says what
+the idle frame is, so the user sees at once whether TD sends black while stopped:
+`idle frame: black`, or `warning: idle frame is not black (N channels lit)` (orange, N =
+non-zero bytes). Not black means: the recording skips the opening frames that equal it
+(e.g. a TD timeline paused on a lit first frame) - send black while stopped, or turn the
+option off.
+
+core/session.py:
+- NEW module function (before FrameClock) `idle_text(frame: bytes) -> str`:
+  `lit = number of non-zero bytes`; 0 -> `"idle frame: black"`, else
+  `f"warning: idle frame is not black ({lit} channels lit)"`.
+- `RecordingSession.__init__(..., duration_frames=0, start_on_change: bool = False)`;
+  attributes `self.start_on_change`, `self.changed: bool = not start_on_change`; after
+  `assembler.reset_counters()`: `self.idle: bytes = assembler.build_frame()` (public).
+- `on_source_frame`: first `if not self.changed:` -> return when `frame == self.idle`,
+  else `self.changed = True`; then the old code (index, history).
+- `_arm`, wait mode off: `return False` while `not self.changed` (before the packets check).
+  Wait mode on needs no change: idle frames never reach the history.
+
+core/fields.py: `DEFAULTS["start_on_change"] = "1"` (right after `wait_complete`);
+`BOOL_KEYS` gets `"start_on_change"`; `RecordConfig.start_on_change: bool = True` (new LAST
+field, after `compression`); `parse_form`: `start_on_change=values["start_on_change"] == "1"`.
+An old settings.json without the key loads the default "1".
+
+core/worker.py:
+- `start_record` passes `self.config.start_on_change` as the 6th argument of
+  RecordingSession. Message: with the option
+  `"record armed: waiting for Art-Net (starts on the first DMX change)"`, without it the old
+  `"record armed: waiting for Art-Net"` (the same prefix, the tests rely on it). With the
+  option the next message is `idle_text(self._session.idle)`.
+- `_record_step`: remember `armed = self._session.state == ARMED` before the tick loop;
+  after the loop (inside the try) `if armed and self._session.state != ARMED:
+  self._say("recording started")`.
+- Class docstring: add the two messages.
+
+ui/form.py, Network block: a second checkbox under "Wait for complete source frames":
+`self._check(block, len(fields) + 1, "start_on_change", "Start on first DMX change (skip idle packets)")`;
+`server_slot` moves to row `len(fields) + 2` (row 4).

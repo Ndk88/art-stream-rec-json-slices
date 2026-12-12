@@ -39,6 +39,7 @@
 | R35  | assembler: shared / per-universe sequence    | done   |
 | R36  | worker + writer: sender IP, seq_mode, 0.1.4  | done   |
 | R37  | status panel: "-" and lost text with mode    | done   |
+| R38  | start recording on the first DMX change      | todo   |
 
 ## Notes
 
