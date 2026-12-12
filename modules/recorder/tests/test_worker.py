@@ -187,6 +187,16 @@ class WorkerTests(unittest.TestCase):
             sender.stop()
         saved = next(m for m in self.messages if m.startswith("saved: "))
         self.assertEqual(saved[len("saved: "):], str(self.out / ZIP_NAME))
+        self.assertTrue(
+            self.has("record armed: waiting for Art-Net (starts on the first DMX change)")
+        )
+        self.assertLess(self.messages.index("recording started"), self.messages.index(saved))
+        armed = self.messages.index(
+            "record armed: waiting for Art-Net (starts on the first DMX change)"
+        )
+        self.assertTrue(
+            self.messages[armed + 1].startswith(("idle frame: black", "warning: idle frame"))
+        )
         index = self.messages.index(saved)
         compression_msg = self.messages[index + 1]
         self.assertTrue(compression_msg.startswith("compression: LZMA, "))

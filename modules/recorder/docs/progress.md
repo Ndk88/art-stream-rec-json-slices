@@ -39,7 +39,7 @@
 | R35  | assembler: shared / per-universe sequence    | done   |
 | R36  | worker + writer: sender IP, seq_mode, 0.1.4  | done   |
 | R37  | status panel: "-" and lost text with mode    | done   |
-| R38  | start recording on the first DMX change      | todo   |
+| R38  | start recording on the first DMX change      | done   |
 
 ## Notes
 
@@ -90,3 +90,4 @@
 2026-12-12: R35 done — assembler.py per ARCHITECTURE 17.1 (SEQ_* constants, SourceTrack with mode()/lost(), per-source sequence counting in _count_sequence, sequence_mode(), UniverseStatus.lost int|None, reset keeps mode), 8 new TestSequenceModes tests + updated test_status, full recorder suite of 224 tests all pass in ~11 s.
 2026-12-12: R36 done — worker.py per ARCHITECTURE 17.2 (RECORDER_VERSION 0.1.4, WorkerStatus.seq_mode, _receive passes addr[0] to on_packet, _publish_status/_save pass sequence_mode), writer.py (finish seq_mode param -> build_debug), 2 new tests + updated Sender/test_version/test_title/test_duration_recording/test_finish, full recorder suite of 226 tests all pass in ~12 s, 3 runs in a row.
 2026-12-12: R37 done — status_view.py per ARCHITECTURE 17.3 (LOST_NOTES, universe_row Lost cell "-" when u.lost is None, new lost_text with seq-mode note, status_line uses lost_text), 2 new tests (test_lost_not_countable, test_lost_modes), full recorder suite of 228 tests all pass in ~12 s, 3 runs in a row.
+2026-12-12: R38 done — session.py per ARCHITECTURE 17.4 (idle_text, start_on_change: idle frames dropped until the first changed frame, _arm wait-off gate on self.changed), fields.py (start_on_change DEFAULTS/BOOL_KEYS/RecordConfig/parse_form, default on), worker.py (6th arg, "record armed (...)" + idle line, "recording started" on arm), form.py (Network "Start on first DMX change" checkbox, server_slot row 4), 5 new test_session + 1 new test_form tests + updated test_fields/test_worker, full recorder suite of 234 tests all pass in ~12 s, 3 runs in a row.

@@ -13,6 +13,7 @@ from recorder.core.session import (
     STOPPED,
     FrameClock,
     RecordingSession,
+    idle_text,
 )
 
 
@@ -227,6 +228,60 @@ class TestRecordingBehavior(unittest.TestCase):
                 self.assertEqual(len(out), rec_fps * 20)
                 self.assertEqual(v[0], 0)
                 self.assertEqual({(b - a) % 256 for a, b in zip(v, v[1:])}, {step})
+
+    def test_start_on_change_zeros(self):
+        """Idle frames equal to the idle frame are dropped until the first change."""
+        s = new_session(start_on_change=True)
+        self.assertFalse(s.changed)
+        for i in range(10):
+            send(s, 0, 0, i / 10)
+        self.assertEqual(s.tick(1.0), [])
+        self.assertEqual(s.state, ARMED)
+        for i in range(5):
+            send(s, 0, i + 1, 1.0 + i / 10)
+        self.assertTrue(s.changed)
+        self.assertEqual(values(s.tick(1.45)), [1, 2, 3, 4, 5])
+        self.assertEqual(s.state, RECORDING)
+
+    def test_start_on_change_idle_value(self):
+        """The idle frame is the last data before Start Record, not always black."""
+        asm = FrameAssembler(make_layout(1, 0, 1, 0))
+        asm.on_packet(parse_packet(build_artdmx(0, bytes([7] * 4), 0)), 0.0)
+        s = RecordingSession(asm, 10, start_on_change=True)
+        for i in range(6):
+            send(s, 0, 7, 0.1 + i / 10)
+        self.assertEqual(s.tick(1.0), [])
+        for i in range(5):
+            send(s, 0, 8 + i, 1.0 + i / 10)
+        self.assertEqual(values(s.tick(1.45)), [8, 9, 10, 11, 12])
+
+    def test_start_on_change_wait_off(self):
+        """Wait mode off: stay armed until the first changed frame, then snapshot."""
+        s = new_session(wait_complete=False, start_on_change=True)
+        send(s, 0, 0, 0.0)
+        self.assertEqual(s.tick(0.5), [])
+        self.assertEqual(s.state, ARMED)
+        send(s, 0, 3, 0.6)
+        self.assertEqual(s.tick(0.6), [])
+        self.assertEqual(s.state, RECORDING)
+        self.assertEqual(values(s.tick(0.65)), [3])
+
+    def test_start_on_change_off_by_default(self):
+        """With the option off (default) idle frames are recorded at once."""
+        s = new_session()
+        self.assertTrue(s.changed)
+        for i in range(5):
+            send(s, 0, 0, i / 10)
+        self.assertEqual(values(s.tick(0.45)), [0, 0, 0, 0, 0])
+
+    def test_idle_text(self):
+        """idle_text reports black or the number of lit channels."""
+        self.assertEqual(idle_text(bytes(8)), "idle frame: black")
+        self.assertEqual(
+            idle_text(bytes([0, 5, 0, 255])),
+            "warning: idle frame is not black (2 channels lit)",
+        )
+        self.assertEqual(new_session(start_on_change=True).idle, bytes(4))
 
 
 if __name__ == "__main__":

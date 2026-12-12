@@ -180,7 +180,13 @@ class FormPanel(ttk.Frame):
                     "wait_complete",
                     "Wait for complete source frames",
                 )
-                self.server_slot = self._slot(block, len(fields) + 1)
+                self._check(
+                    block,
+                    len(fields) + 1,
+                    "start_on_change",
+                    "Start on first DMX change (skip idle packets)",
+                )
+                self.server_slot = self._slot(block, len(fields) + 2)
             elif title == MAPPING_TITLE:
                 self._build_mvr_block()
         self._build_post_processing()

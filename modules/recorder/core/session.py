@@ -22,6 +22,14 @@ HISTORY_SIZE: int = 32  # source frames kept for tick selection
 ARM_FRAMES: int = 5  # source frames needed to measure the source period
 
 
+def idle_text(frame: bytes) -> str:
+    """Log line for the idle frame: black, or how many channels are lit."""
+    lit = sum(1 for byte in frame if byte)
+    if lit == 0:
+        return "idle frame: black"
+    return f"warning: idle frame is not black ({lit} channels lit)"
+
+
 class FrameClock:
     """Emits tick times 1/fps apart, tick i at start + i / fps."""
 
@@ -69,11 +77,14 @@ class RecordingSession:
         wait_complete: bool = True,
         skip_frames: int = 0,
         duration_frames: int = 0,
+        start_on_change: bool = False,
     ) -> None:
         """Create a session and reset the assembler for a new recording.
 
         Raises ValueError if fps is not in 1..MAX_FPS or skip_frames /
         duration_frames is negative. duration_frames 0 means "until stop()".
+        With start_on_change the session stays armed until a source frame
+        differs from the idle frame (the last data before Start Record).
         """
         if not 1 <= fps <= MAX_FPS:
             raise ValueError("fps must be in 1..60")
@@ -86,6 +97,8 @@ class RecordingSession:
         self.wait_complete: bool = wait_complete
         self.skip_frames: int = skip_frames
         self.duration_frames: int = duration_frames
+        self.start_on_change: bool = start_on_change
+        self.changed: bool = not start_on_change
         self.state: str = ARMED
         self.frames_out: int = 0
         self.counters: SessionCounters = SessionCounters()
@@ -94,9 +107,18 @@ class RecordingSession:
         self._source_index: int = 0
         self._last_index: int = 0
         assembler.reset_counters()
+        self.idle: bytes = assembler.build_frame()
 
     def on_source_frame(self, frame: bytes, now: float) -> None:
-        """Remember one complete source frame with its arrival time."""
+        """Remember one complete source frame with its arrival time.
+
+        With start_on_change, frames equal to the idle frame are dropped
+        until the first change; the first changed frame is recorded.
+        """
+        if not self.changed:
+            if frame == self.idle:
+                return
+            self.changed = True
         self._source_index += 1
         self._history.append((now, self._source_index, frame))
 
@@ -150,6 +172,8 @@ class RecordingSession:
             period = (self._history[ARM_FRAMES - 1][0] - first_time) / (ARM_FRAMES - 1)
             start = first_time + period / 2
         else:
+            if not self.changed:
+                return False
             if not any(u.packets > 0 for u in self.assembler.universe_status(now)):
                 return False
             start = now + 0.5 / self.fps

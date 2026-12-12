@@ -18,7 +18,7 @@ from pathlib import Path
 from common.protocol import ArtDmxPacket, ArtNetParseError, parse_packet
 from recorder.core.assembler import FrameAssembler, UniverseStatus
 from recorder.core.fields import RecordConfig
-from recorder.core.session import ARMED, RECORDING, RecordingSession
+from recorder.core.session import ARMED, RECORDING, RecordingSession, idle_text
 from recorder.core.writer import PartWriter, compression_line
 
 # --- constants -------------------------------------------------------------
@@ -94,8 +94,10 @@ class Worker:
     """Receives Art-Net in a background thread and records it as a v1 zip.
 
     Messages pushed to take_messages() (exact): "listening on {ip}:{port}",
-    "record armed: waiting for Art-Net", "already recording", "saving",
-    "saved: {zip_path}", "error: {exc}", "recording aborted", "stopped".
+    "record armed: waiting for Art-Net",
+    "record armed: waiting for Art-Net (starts on the first DMX change)",
+    "recording started", "already recording", "saving", "saved: {zip_path}",
+    "error: {exc}", "recording aborted", "stopped".
     """
 
     def __init__(
@@ -241,8 +243,13 @@ class Worker:
             self.config.wait_complete,
             self.config.skip_frames,
             self.config.duration_frames,
+            self.config.start_on_change,
         )
-        self._say("record armed: waiting for Art-Net")
+        if self.config.start_on_change:
+            self._say("record armed: waiting for Art-Net (starts on the first DMX change)")
+            self._say(idle_text(self._session.idle))
+        else:
+            self._say("record armed: waiting for Art-Net")
 
     def _receive(self) -> None:
         """Receive one datagram (5 ms timeout) and feed the assembler."""
@@ -277,9 +284,12 @@ class Worker:
         if self._session is None or self._writer is None:
             return
         if self._session.state in (ARMED, RECORDING):
+            armed = self._session.state == ARMED
             try:
                 for frame in self._session.tick(self._clock()):
                     self._writer.add_frame(frame)
+                if armed and self._session.state != ARMED:
+                    self._say("recording started")
             except OSError as exc:  # disk full, folder or network share gone
                 self._writer.abort()
                 self._writer = None

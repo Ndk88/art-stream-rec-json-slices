@@ -230,10 +230,20 @@ class TestFormPanel(unittest.TestCase):
     def test_server_slot(self) -> None:
         self.assertIs(self.form.server_slot.master, block(self.form, "Network"))
         info = self.form.server_slot.grid_info()
-        self.assertEqual(int(str(info["row"])), 3)
+        self.assertEqual(int(str(info["row"])), 4)
         self.assertEqual(int(str(info["columnspan"])), 3)
         self.assertIn("e", str(info["sticky"]))
         self.assertIn("w", str(info["sticky"]))
+
+    def test_start_on_change_check(self) -> None:
+        check = next(
+            c for c in self.form._checkboxes
+            if str(c.cget("text")) == "Start on first DMX change (skip idle packets)"
+        )
+        self.assertIs(check.master, block(self.form, "Network"))
+        info = check.grid_info()
+        self.assertEqual(int(str(info["row"])), 3)
+        self.assertEqual(self.form.get_values()["start_on_change"], "1")
 
     def test_compression_radios(self) -> None:
         radios = self.form._compression_radios

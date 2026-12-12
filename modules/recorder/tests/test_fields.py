@@ -121,6 +121,7 @@ class TestValidateForm(unittest.TestCase):
             ("port", "70000"): {"port": "must be 1..65535"},
             ("start_channel", "510"): {"start_channel": "must be 1..509"},
             ("wait_complete", "yes"): {"wait_complete": "must be 0 or 1"},
+            ("start_on_change", "2"): {"start_on_change": "must be 0 or 1"},
             ("ip", "300.1.1.1"): {"ip": "invalid IPv4 address"},
             ("output_dir", " "): {"output_dir": "choose an output folder"},
             ("start_channel", "5"): {},
@@ -194,6 +195,7 @@ class TestParseForm(unittest.TestCase):
             skip_enabled="1",
             skip_frames="5",
             wait_complete="0",
+            start_on_change="0",
             developer_notes=" note ",
             ip="127.0.0.1",
             port="6455",
@@ -212,6 +214,7 @@ class TestParseForm(unittest.TestCase):
                 ip="127.0.0.1",
                 port=6455,
                 output_dir=Path("C:\\Users\\Андрей\\shows"),
+                start_on_change=False,
             ),
         )
 

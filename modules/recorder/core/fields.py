@@ -39,6 +39,7 @@ DEFAULTS: dict[str, str] = {
     "skip_enabled": "0",
     "skip_frames": "0",
     "wait_complete": "1",
+    "start_on_change": "1",
     "ip": "0.0.0.0",
     "port": "6454",
     "output_dir": "",
@@ -60,7 +61,7 @@ INT_RANGES: dict[str, tuple[int, int]] = {
     "skip_frames": (0, 100000),
     "port": (1, 65535),
 }
-BOOL_KEYS: tuple[str, ...] = ("skip_enabled", "wait_complete")
+BOOL_KEYS: tuple[str, ...] = ("skip_enabled", "wait_complete", "start_on_change")
 LAYOUT_KEYS: tuple[str, ...] = ("chips", "start_universe", "start_channel", "chips_per_universe")
 
 
@@ -83,6 +84,7 @@ class RecordConfig:
     port: int
     output_dir: Path
     compression: str = DEFAULT_COMPRESSION
+    start_on_change: bool = True
 
 
 # --- input filters -----------------------------------------------------------
@@ -259,6 +261,7 @@ def parse_form(
         port=int(values["port"]),
         output_dir=Path(values["output_dir"]),
         compression=values["compression"],
+        start_on_change=values["start_on_change"] == "1",
     )
 
 
