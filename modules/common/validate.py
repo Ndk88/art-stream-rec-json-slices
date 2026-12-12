@@ -17,6 +17,8 @@ from common.format import (
     MAX_FPS,
     MAX_PORT_ADDRESS,
     PART_NAME_RE,
+    SEQ_MODE_KEY,
+    SEQ_MODES,
     max_chips_per_universe,
 )
 from common.protocol import CHANNELS_PER_CHIP
@@ -65,6 +67,8 @@ def _check_keys(meta: dict[str, object], debug: dict[str, object]) -> list[str]:
             errors.append(f"debug: missing key '{key}'")
         elif not isinstance(debug[key], str):
             errors.append(f"debug: '{key}' must be a string")
+    if SEQ_MODE_KEY in debug and debug[SEQ_MODE_KEY] not in SEQ_MODES:
+        errors.append(f"debug: {SEQ_MODE_KEY} must be one of {', '.join(SEQ_MODES)}")
     return errors
 
 

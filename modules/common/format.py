@@ -35,6 +35,8 @@ DEBUG_KEYS: tuple[str, ...] = (
     "missing_frames", "late_frames", "partial_source_frames", "lost_packets",
     "developer_notes", "short_packets", "first_frame_partial",
 )
+SEQ_MODE_KEY: str = "seq_mode"
+SEQ_MODES: tuple[str, ...] = ("universe", "shared", "mixed", "off")
 
 
 # --- dataclasses -----------------------------------------------------------
@@ -250,13 +252,19 @@ def build_meta(
     }
 
 
-def build_debug(counters: Mapping[str, int], developer_notes: str) -> dict[str, str]:
+def build_debug(
+    counters: Mapping[str, int], developer_notes: str, seq_mode: str = ""
+) -> dict[str, str]:
     """Build the debug object; keys exactly DEBUG_KEYS, in that order.
 
     developer_notes is stored as-is; every other key is
-    str(int(counters.get(key, 0))). Raises ValueError if counters has a key
-    not in DEBUG_KEYS, or the key 'developer_notes'.
+    str(int(counters.get(key, 0))). When seq_mode is not "", it is added
+    as the last key. Raises ValueError if counters has a key not in
+    DEBUG_KEYS, or the key 'developer_notes', or seq_mode is not in
+    SEQ_MODES.
     """
+    if seq_mode and seq_mode not in SEQ_MODES:
+        raise ValueError(f"unknown seq_mode '{seq_mode}'")
     for key in counters:
         if key == "developer_notes" or key not in DEBUG_KEYS:
             raise ValueError(f"unknown debug counter '{key}'")
@@ -266,6 +274,8 @@ def build_debug(counters: Mapping[str, int], developer_notes: str) -> dict[str, 
             debug[key] = developer_notes
         else:
             debug[key] = str(int(counters.get(key, 0)))
+    if seq_mode:
+        debug[SEQ_MODE_KEY] = seq_mode
     return debug
 
 

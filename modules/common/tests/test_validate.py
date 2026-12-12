@@ -149,6 +149,21 @@ class TestValidateMeta(unittest.TestCase):
         self.assertEqual(validate_meta(doc), [])
         self.assertEqual(validate_meta(json.loads(json.dumps(doc))), [])
 
+    def test_validate_meta_seq_mode(self) -> None:
+        for mode in ("universe", "shared", "mixed", "off"):
+            with self.subTest(mode=mode):
+                doc = good_doc()
+                doc["debug"]["seq_mode"] = mode
+                self.assertEqual(validate_meta(doc), [])
+        for bad in ("", "Shared", 1):
+            with self.subTest(bad=bad):
+                doc = good_doc()
+                doc["debug"]["seq_mode"] = bad
+                self.assertEqual(
+                    validate_meta(doc),
+                    ["debug: seq_mode must be one of universe, shared, mixed, off"],
+                )
+
     def test_validate_meta_parts(self) -> None:
         cases = (
             ([], "meta: 'parts' must be a non-empty list"),

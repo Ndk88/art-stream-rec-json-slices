@@ -6,6 +6,8 @@ from common.format import (
     DEBUG_KEYS,
     MAP_SRC_MANUAL,
     META_KEYS,
+    SEQ_MODE_KEY,
+    SEQ_MODES,
     Layout,
     PartInfo,
     ShowInfo,
@@ -242,6 +244,17 @@ class TestFormat(unittest.TestCase):
             with self.subTest(counters=counters):
                 with self.assertRaises(ValueError):
                     build_debug(counters, "notes")
+
+    def test_build_debug_seq_mode(self) -> None:
+        self.assertNotIn(SEQ_MODE_KEY, build_debug({}, ""))
+        for mode in SEQ_MODES:
+            with self.subTest(mode=mode):
+                debug = build_debug({"lost_packets": 3}, "", mode)
+                self.assertEqual(tuple(debug), DEBUG_KEYS + (SEQ_MODE_KEY,))
+                self.assertEqual(debug["seq_mode"], mode)
+                self.assertEqual(debug["lost_packets"], "3")
+        with self.assertRaises(ValueError):
+            build_debug({}, "", "nope")
 
     def test_encode_part(self) -> None:
         a = bytes([1, 2, 3, 4])
