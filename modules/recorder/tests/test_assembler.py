@@ -4,12 +4,58 @@ import unittest
 
 from common.format import make_layout
 from common.protocol import OP_NZS, ArtDmxPacket, build_artdmx, parse_packet
-from recorder.core.assembler import FrameAssembler, UniverseStatus, sequence_gap
+from recorder.core.assembler import (
+    SEQ_MIXED,
+    SEQ_OFF,
+    SEQ_SHARED,
+    SEQ_UNIVERSE,
+    FrameAssembler,
+    UniverseStatus,
+    sequence_gap,
+)
 
 
 def pkt(port: int, data: bytes, seq: int = 0) -> ArtDmxPacket:
     """Build and parse an ArtDmx packet for the given port and data."""
     return parse_packet(build_artdmx(port, data, seq))
+
+
+def shared_seq(n: int) -> int:
+    """Counter 1..255 that wraps 255 -> 1."""
+    return n % 255 + 1
+
+
+def make() -> FrameAssembler:
+    """36 universes at ports 1..36, one chip each."""
+    return FrameAssembler(make_layout(36, 1, 1, 1))
+
+
+def feed_shared(
+    asm: FrameAssembler,
+    rounds: int,
+    skip: tuple[int, ...] = (),
+    source: str = "10.0.0.5",
+) -> None:
+    """Feed `rounds` full passes over ports 1..36 with one shared counter."""
+    n = 0
+    for _ in range(rounds):
+        for port in range(1, 37):
+            if n not in skip:
+                asm.on_packet(pkt(port, bytes(4), shared_seq(n)), 1.0, source)
+            n += 1
+
+
+def feed_universe(
+    asm: FrameAssembler,
+    rounds: int,
+    skip: tuple[int, ...] = (),
+    source: str = "10.0.0.6",
+) -> None:
+    """Feed `rounds` full passes; port 3 skips the rounds in `skip`."""
+    for r in range(rounds):
+        for port in range(1, 37):
+            if not (port == 3 and r in skip):
+                asm.on_packet(pkt(port, bytes(4), shared_seq(r)), 1.0, source)
 
 
 class TestSequenceGap(unittest.TestCase):
@@ -110,8 +156,8 @@ class TestAssembler(unittest.TestCase):
         asm.on_packet(pkt(5, b"\x41" * 10), 2.0)
         asm.on_packet(pkt(5, b"\x42" * 12), 3.0)
         status = asm.universe_status(3.5)
-        self.assertEqual(status[0], UniverseStatus(5, 2, 0, 0.5, 12, 1.0))
-        self.assertEqual(status[1], UniverseStatus(6, 0, 0, None, 0, 0.0))
+        self.assertEqual(status[0], UniverseStatus(5, 2, None, 0.5, 12, 1.0))
+        self.assertEqual(status[1], UniverseStatus(6, 0, None, None, 0, 0.0))
         self.assertEqual([s.port_address for s in status], [5, 6, 7])
 
     def test_pps(self):
@@ -146,6 +192,68 @@ class TestAssembler(unittest.TestCase):
         frame = asm.latest_complete()
         self.assertEqual(len(frame), 6144)
         self.assertEqual(frame[-512:], bytes([11]) * 512)
+
+
+class TestSequenceModes(unittest.TestCase):
+    def test_shared_no_loss(self):
+        asm = make()
+        feed_shared(asm, 10)
+        self.assertEqual(asm.sequence_mode(), SEQ_SHARED)
+        self.assertEqual(asm.lost_packets(), 0)
+        self.assertTrue(all(s.lost is None for s in asm.universe_status(1.0)))
+
+    def test_shared_real_loss(self):
+        asm = make()
+        feed_shared(asm, 10, skip=(100, 200, 201))
+        self.assertEqual(asm.sequence_mode(), SEQ_SHARED)
+        self.assertEqual(asm.lost_packets(), 3)
+
+    def test_universe_counters(self):
+        asm = make()
+        feed_universe(asm, 10, skip=(4, 5))
+        self.assertEqual(asm.sequence_mode(), SEQ_UNIVERSE)
+        self.assertEqual(asm.lost_packets(), 2)
+        status = asm.universe_status(1.0)
+        self.assertEqual(status[2].lost, 2)
+        self.assertEqual(sum(s.lost for s in status), 2)
+
+    def test_single_universe(self):
+        asm = FrameAssembler(make_layout(1, 1, 1, 0))
+        for seq in (1, 2, 3, 6, 7):
+            asm.on_packet(pkt(1, bytes(4), seq), 1.0, "a")
+        self.assertEqual(asm.sequence_mode(), SEQ_UNIVERSE)
+        self.assertEqual(asm.lost_packets(), 2)
+
+    def test_off(self):
+        asm = make()
+        self.assertEqual(asm.sequence_mode(), SEQ_OFF)
+        for port in range(1, 37):
+            asm.on_packet(pkt(port, bytes(4), 0), 1.0, "a")
+        self.assertEqual(asm.sequence_mode(), SEQ_OFF)
+        self.assertEqual(asm.lost_packets(), 0)
+        self.assertIsNone(asm.universe_status(1.0)[0].lost)
+
+    def test_mixed_sources(self):
+        asm = make()
+        feed_shared(asm, 10, skip=(50,))
+        feed_universe(asm, 10, skip=(7,))
+        self.assertEqual(asm.sequence_mode(), SEQ_MIXED)
+        self.assertEqual(asm.lost_packets(), 2)
+
+    def test_two_shared_sources(self):
+        asm = make()
+        feed_shared(asm, 5, source="a")
+        feed_shared(asm, 5, source="b")
+        self.assertEqual(asm.sequence_mode(), SEQ_SHARED)
+        self.assertEqual(asm.lost_packets(), 0)
+
+    def test_reset_keeps_mode(self):
+        asm = make()
+        feed_shared(asm, 3, skip=(40,))
+        self.assertEqual(asm.lost_packets(), 1)
+        asm.reset_counters()
+        self.assertEqual(asm.lost_packets(), 0)
+        self.assertEqual(asm.sequence_mode(), SEQ_SHARED)
 
 
 if __name__ == "__main__":

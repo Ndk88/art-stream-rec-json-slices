@@ -12,6 +12,11 @@ from common.protocol import OP_DMX, ArtDmxPacket
 
 PPS_WINDOW: float = 1.0
 
+SEQ_UNIVERSE: str = "universe"  # one counter per universe (Art-Net spec)
+SEQ_SHARED: str = "shared"      # one counter over all universes (TouchDesigner)
+SEQ_MIXED: str = "mixed"        # several sources in different modes
+SEQ_OFF: str = "off"            # sequence 0 only: loss cannot be counted
+
 
 def _prune(arrivals: deque[float], now: float) -> None:
     """Drop arrival times that fell out of the last PPS_WINDOW seconds."""
@@ -37,12 +42,42 @@ def sequence_gap(prev: int, cur: int) -> int:
 
 
 @dataclass
+class SourceTrack:
+    """Mutable sequence-counting state of one sender (source IP)."""
+
+    sequence: int = 0  # sequence of the newest packet from this source
+    numbered: bool = False  # True once a packet with sequence != 0 came in
+    universe_steps: int = 0  # packets whose own universe counter went +1
+    shared_steps: int = 0  # packets whose source counter went +1
+    universe_lost: int = 0  # gaps counted per universe
+    shared_lost: int = 0  # gaps counted over the source counter
+
+    def mode(self) -> str:
+        """Counter mode of this source: the counter with more steps wins."""
+        if not self.numbered:
+            return SEQ_OFF
+        if self.shared_steps > self.universe_steps:
+            return SEQ_SHARED
+        return SEQ_UNIVERSE
+
+    def lost(self) -> int:
+        """Lost packets counted by the counter this source really uses."""
+        mode = self.mode()
+        if mode == SEQ_SHARED:
+            return self.shared_lost
+        if mode == SEQ_UNIVERSE:
+            return self.universe_lost
+        return 0
+
+
+@dataclass
 class UniverseTrack:
     """Mutable receive state of one layout universe."""
 
     port_address: int
     data: bytes = b""  # DMX data of the newest packet
     sequence: int = 0  # sequence of the newest packet
+    source: str = ""  # sender of the newest packet
     packets: int = 0
     lost: int = 0
     last_seen: float | None = None  # `now` of the newest packet
@@ -55,7 +90,7 @@ class UniverseStatus:
 
     port_address: int
     packets: int
-    lost: int
+    lost: int | None  # None when the source's mode is not per-universe
     age: float | None  # now - last_seen, None if never received
     length: int  # len(data) of the newest packet
     pps: float = 0.0  # packets per second over the last second
@@ -81,12 +116,14 @@ class FrameAssembler:
         self._stale: set[int] = set(self._ports)
         self._ignored: set[int] = set()
         self._latest: bytes | None = None
+        self._sources: dict[str, SourceTrack] = {}
 
-    def on_packet(self, packet: ArtDmxPacket, now: float) -> bool:
+    def on_packet(self, packet: ArtDmxPacket, now: float, source: str = "") -> bool:
         """Feed one parsed packet; return True when it completes a frame.
 
-        ArtNzs packets are ignored. ArtDmx packets whose port-address is
-        outside the layout are recorded as ignored universes.
+        `source` is the sender IP. ArtNzs packets are ignored. ArtDmx
+        packets whose port-address is outside the layout are recorded as
+        ignored universes.
         """
         if packet.opcode != OP_DMX:
             return False
@@ -94,11 +131,9 @@ class FrameAssembler:
             self._ignored.add(packet.port_address)
             return False
         track = self._tracks[packet.port_address]
-        if track.last_seen is not None:
-            gap = sequence_gap(track.sequence, packet.sequence)
-            if gap > 0:
-                track.lost += gap
+        self._count_sequence(track, packet.sequence, source)
         track.sequence = packet.sequence
+        track.source = source
         track.data = packet.data
         track.last_seen = now
         track.packets += 1
@@ -127,6 +162,29 @@ class FrameAssembler:
             parts.append(chunk + bytes(slice_.byte_count - len(chunk)))
         return b"".join(parts)
 
+    def _count_sequence(self, track: UniverseTrack, sequence: int, source: str) -> None:
+        """Count steps and gaps of the shared (source) and universe counters."""
+        src = self._sources.get(source)
+        if src is None:
+            src = SourceTrack()
+            self._sources[source] = src
+        elif src.sequence != 0 and sequence != 0:
+            gap = sequence_gap(src.sequence, sequence)
+            if gap == 0:
+                src.shared_steps += 1
+            elif gap > 0:
+                src.shared_lost += gap
+        if track.last_seen is not None and track.sequence != 0 and sequence != 0:
+            gap = sequence_gap(track.sequence, sequence)
+            if gap == 0:
+                src.universe_steps += 1
+            elif gap > 0:
+                track.lost += gap
+                src.universe_lost += gap
+        src.sequence = sequence
+        if sequence != 0:
+            src.numbered = True
+
     def latest_complete(self) -> bytes | None:
         """Frame of the newest complete source frame, or None."""
         return self._latest
@@ -142,8 +200,17 @@ class FrameAssembler:
         return frame, stale
 
     def lost_packets(self) -> int:
-        """Total Art-Net sequence gaps over all universes."""
-        return sum(track.lost for track in self._tracks.values())
+        """Total sequence gaps counted by the counter each source uses."""
+        return sum(src.lost() for src in self._sources.values())
+
+    def sequence_mode(self) -> str:
+        """SEQ_UNIVERSE / SEQ_SHARED / SEQ_MIXED / SEQ_OFF over all sources."""
+        modes = {src.mode() for src in self._sources.values()} - {SEQ_OFF}
+        if not modes:
+            return SEQ_OFF
+        if len(modes) == 1:
+            return next(iter(modes))
+        return SEQ_MIXED
 
     def ignored_ports(self) -> tuple[int, ...]:
         """Sorted port-addresses outside the layout seen since the server start."""
@@ -157,17 +224,20 @@ class FrameAssembler:
             age = None if track.last_seen is None else now - track.last_seen
             _prune(track.arrivals, now)
             pps = len(track.arrivals) / PPS_WINDOW
-            status.append(
-                UniverseStatus(port, track.packets, track.lost, age, len(track.data), pps)
-            )
+            src = self._sources.get(track.source)
+            lost = track.lost if src is not None and src.mode() == SEQ_UNIVERSE else None
+            status.append(UniverseStatus(port, track.packets, lost, age, len(track.data), pps))
         return status
 
     def reset_counters(self) -> None:
-        """Reset counters for a new recording; keep data and sequences."""
+        """Reset counters for a new recording; keep data, sequences and modes."""
         self.complete_count = 0
         for track in self._tracks.values():
             track.packets = 0
             track.lost = 0
+        for src in self._sources.values():
+            src.universe_lost = 0
+            src.shared_lost = 0
         self._pending = set(self._ports)
         self._stale = set(self._ports)
         self._latest = None
