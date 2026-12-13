@@ -1,4 +1,4 @@
-# Art-Stream Recorder 0.1.3
+# Art-Stream Recorder 0.1.4
 
 Records light shows sent over **Art-Net** (TouchDesigner, Madrix and other DMX software)
 into a compact **JSON** format for playback in **Unreal Engine** light installations.
@@ -127,6 +127,7 @@ CSV), the tip under it says whether the export is ready; see [MVR export](#mvr-e
 | Listen IP | `0.0.0.0` listens on all network cards; `127.0.0.1` for a sender on the same PC |
 | UDP Port | 6454 for Art-Net |
 | Wait for complete source frames | a frame is taken only when every expected universe has arrived |
+| Start on first DMX change | on by default: idle packets are not recorded, the recording starts with the first frame that differs from the data at *Start record* (see below) |
 
 **Post-processing**: *Skip first frames* drops N frames at the start.
 *Loop blend* is shown but not available yet.
@@ -245,18 +246,32 @@ The recorder goes through these states, each change is written to the log as `st
 | saved | full light-green bar with the file name (light red if the recording failed) |
 
 The recording starts on its own once the source is stable (5 complete frames), and the
-recorder takes frames on its own clock at the chosen fps. If the source sends slower than
+recorder takes frames on its own clock at the chosen fps.
+
+With *Start on first DMX change* on, *Start record* remembers the frame that is arriving
+right now (the idle frame: TouchDesigner with DMX Out active but the animation stopped)
+and waits. The log says `idle frame: black`, or in orange
+`warning: idle frame is not black (N channels lit)`. The first frame that differs is
+recorded frame 1 (log: `recording started`); *Skip first frames* and *Duration* count from
+there. After that every frame is recorded, static parts of the animation too. If the
+animation is already playing, the recording starts at once. If TouchDesigner holds a lit
+first frame while stopped, the opening frames equal to it are skipped: send black while
+stopped, or turn the option off (it is also needed to record a picture that never changes). If the source sends slower than
 the recording fps, the same frame is written again (as a cheap "hold").
 
 ### Status panel
 
 - **Status line**: state, recorded frames and seconds, missing frames, lost packets, packets
-  received, invalid packets.
+  received, invalid packets. Lost packets are counted by the Art-Net sequence counter the
+  sender really uses: `lost 2` (one counter per universe, Madrix, `send_test`),
+  `lost 0 (shared seq)` (one counter for all universes, TouchDesigner), `lost n/a (seq off)`
+  (the sender sends sequence 0, loss cannot be counted).
 - **Ignored universes** (orange): universes that arrive but are not part of the layout.
   Usually the start universe in the recorder and in TouchDesigner do not match. Fix it
   before recording.
 - **Table**, one row per expected universe: packets, packets per second (should be about
-  60), lost packets, time since the last packet, DMX length. Stopping the server clears it.
+  60), lost packets (`-` when the counter is shared or off: a lost packet cannot be tied to a
+  universe), time since the last packet, DMX length. Stopping the server clears it.
 - **Log** with time stamps: errors in red, warnings in orange, saved files in green.
 
 ---
@@ -291,7 +306,9 @@ Show_Name_v1.zip
 
 The `debug` block tells how clean a recording is. For a good recording from TouchDesigner
 `missing_frames`, `partial_source_frames` and `lost_packets` are `"0"` and
-`recorded_frames_raw` is about `seq_f`.
+`recorded_frames_raw` is about `seq_f`. Since 0.1.4 the optional `seq_mode` key says how
+`lost_packets` was counted: `universe`, `shared` (TouchDesigner), `mixed` or `off`
+(sequence 0, `lost_packets` is then `"0"` without meaning). Shows without it stay valid.
 
 ---
 
@@ -388,6 +405,14 @@ Execute task modules/<module>/docs/tasks/<ID>.md
 ```
 
 ## Versions
+
+**0.1.4** (2026-12-13)
+- Lost packets are no longer a false alarm with TouchDesigner: the recorder detects whether
+  the sender uses one Art-Net sequence counter per universe or one shared counter, counts
+  loss by that counter, shows `-` in the table and `(shared seq)` / `n/a (seq off)` in the
+  status line; meta.json gets the optional `debug.seq_mode` (format stays version 2).
+- *Start on first DMX change* (on by default): idle packets before the animation starts are
+  not recorded; log lines `idle frame: ...` and `recording started`.
 
 **0.1.3** (2026-12-09)
 - *Export MVR (1.5)*: the patch CSV becomes an MVR file for the UE DMX Library (one patch
